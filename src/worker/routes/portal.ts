@@ -1,0 +1,193 @@
+import { Hono } from 'hono'
+
+import { appOrigin, privateJson } from '../auth'
+import { DOCUMENT_SELECT, ITEM_SELECT, MEETING_SELECT, PROJECT_SELECT, RISK_SELECT, SPRINT_SELECT, mapAttachment, mapDocument, mapItem, mapMeeting, mapProject, mapRisk, mapSprint, now } from '../db'
+import type { AppContext, Database } from '../env'
+import { inBackground, notifySigned } from '../notify'
+import type { PortalOverview, PortalProject } from '../../shared/types'
+
+// Read-only client portal. A client account is pinned to one client; every
+// query below is filtered by that client so a shared project id cannot expose
+// another engagement.
+export const portal = new Hono<AppContext>()
+
+const LIST_DOCUMENT_SELECT = `
+  SELECT d.id, d.project_id, d.phase, d.kind, d.title, d.status, d.owner, d.signed_off_at, d.created_at, d.updated_at, '' AS body, p.name AS project_name
+  FROM documents d LEFT JOIN projects p ON p.id = d.project_id AND p.owner_sub = d.owner_sub`
+
+async function clientOf(c: { get: (key: 'access') => { ownerSub: string; clientId: string | null } }) {
+  const access = c.get('access')
+  return { owner: access.ownerSub, clientId: access.clientId }
+}
+
+portal.get('/', async (c) => {
+  const db = c.get('db')
+  const { owner, clientId } = await clientOf(c)
+  if (!clientId) return c.json({ error: 'This account is not linked to a client yet. Ask your delivery lead to assign one.' }, 403)
+
+  const today = new Date(now()).toISOString().slice(0, 10)
+  const [clientRow, projects, documents, risks, sprintMilestones, projectMilestones, counts] = await db.batch([
+    db.prepare(`SELECT id, name, industry, hue FROM clients WHERE owner_sub = ? AND id = ?`).bind(owner, clientId),
+    db.prepare(`${PROJECT_SELECT} WHERE p.owner_sub = ? AND p.client_id = ? ORDER BY p.status = 'closed', p.updated_at DESC`).bind(owner, clientId),
+    db
+      .prepare(
+        `${LIST_DOCUMENT_SELECT} WHERE d.owner_sub = ?
+         AND d.project_id IN (SELECT id FROM projects WHERE owner_sub = ? AND client_id = ?)
+         AND d.status <> 'draft' ORDER BY d.updated_at DESC LIMIT 40`,
+      )
+      .bind(owner, owner, clientId),
+    db.prepare(`${RISK_SELECT} WHERE r.owner_sub = ? AND r.status <> 'closed' AND r.project_id IN (SELECT id FROM projects WHERE owner_sub = ? AND client_id = ?) ORDER BY (r.likelihood * r.impact) DESC LIMIT 10`).bind(owner, owner, clientId),
+    db
+      .prepare(
+        `SELECT s.id, s.name, s.end_date, s.status, p.id AS project_id, p.name AS project_name
+         FROM sprints s JOIN projects p ON p.id = s.project_id AND p.owner_sub = s.owner_sub
+         WHERE s.owner_sub = ? AND p.client_id = ? AND s.status IN ('active','planned') AND s.end_date IS NOT NULL AND s.end_date >= ?
+         ORDER BY s.end_date ASC LIMIT 5`,
+      )
+      .bind(owner, clientId, today),
+    db
+      .prepare(
+        `SELECT id, name AS project_name, target_date FROM projects
+         WHERE owner_sub = ? AND client_id = ? AND status = 'active' AND target_date IS NOT NULL AND target_date >= ?
+         ORDER BY target_date ASC LIMIT 5`,
+      )
+      .bind(owner, clientId, today),
+    db
+      .prepare(
+        `SELECT
+           (SELECT COUNT(*) FROM projects WHERE owner_sub = ? AND client_id = ? AND status = 'active') AS active_projects,
+           (SELECT COUNT(*) FROM documents WHERE owner_sub = ? AND status = 'in_review' AND project_id IN (SELECT id FROM projects WHERE owner_sub = ? AND client_id = ?)) AS awaiting,
+           (SELECT COUNT(*) FROM documents WHERE owner_sub = ? AND status = 'signed' AND project_id IN (SELECT id FROM projects WHERE owner_sub = ? AND client_id = ?)) AS signed,
+           (SELECT COUNT(*) FROM risks WHERE owner_sub = ? AND status <> 'closed' AND project_id IN (SELECT id FROM projects WHERE owner_sub = ? AND client_id = ?)) AS open_risks`,
+      )
+      .bind(owner, clientId, owner, owner, clientId, owner, owner, clientId, owner, owner, clientId),
+  ])
+
+  const client = clientRow.results[0] as Record<string, unknown> | undefined
+  if (!client) return c.json({ error: 'Client not found.' }, 404)
+  const counters = (counts.results[0] ?? {}) as Record<string, number>
+
+  const milestones = [
+    ...(sprintMilestones.results as { id: string; name: string; end_date: string; status: string; project_id: string; project_name: string }[]).map((r) => ({
+      id: `s-${r.id}`,
+      label: `${r.name} ends`,
+      detail: r.status === 'active' ? 'Sprint in progress' : 'Sprint planned',
+      projectId: r.project_id,
+      projectName: r.project_name,
+      date: r.end_date,
+    })),
+    ...(projectMilestones.results as { id: string; project_name: string; target_date: string }[]).map((r) => ({
+      id: `p-${r.id}`,
+      label: 'Target release date',
+      detail: 'Project milestone',
+      projectId: r.id,
+      projectName: r.project_name,
+      date: r.target_date,
+    })),
+  ]
+    .sort((a, b) => a.date.localeCompare(b.date))
+    .slice(0, 6)
+
+  const body: PortalOverview = {
+    client: {
+      id: client.id as string,
+      name: client.name as string,
+      industry: (client.industry as string | null) ?? null,
+      hue: Number(client.hue ?? 220),
+    },
+    projects: (projects.results as Record<string, unknown>[]).map(mapProject),
+    documents: (documents.results as Record<string, unknown>[]).map(mapDocument),
+    risks: (risks.results as Record<string, unknown>[]).map(mapRisk),
+    milestones,
+    kpis: {
+      activeProjects: Number(counters.active_projects ?? 0),
+      awaitingSignoff: Number(counters.awaiting ?? 0),
+      signedDocuments: Number(counters.signed ?? 0),
+      openRisks: Number(counters.open_risks ?? 0),
+    },
+  }
+  return privateJson(c, body)
+})
+
+async function ownedProject(db: Database, owner: string, clientId: string, projectId: string) {
+  return db
+    .prepare(`SELECT id FROM projects WHERE owner_sub = ? AND client_id = ? AND id = ?`)
+    .bind(owner, clientId, projectId)
+    .first<{ id: string }>()
+}
+
+portal.get('/projects/:id', async (c) => {
+  const db = c.get('db')
+  const { owner, clientId } = await clientOf(c)
+  if (!clientId) return c.json({ error: 'This account is not linked to a client yet.' }, 403)
+  const projectId = c.req.param('id')
+  if (!(await ownedProject(db, owner, clientId, projectId))) return c.json({ error: 'Not found.' }, 404)
+
+  const [project, sprints, documents, items, risks, meetings, attachments] = await db.batch([
+    db.prepare(`${PROJECT_SELECT} WHERE p.owner_sub = ? AND p.id = ?`).bind(owner, projectId),
+    db.prepare(`${SPRINT_SELECT} WHERE s.owner_sub = ? AND s.project_id = ? ORDER BY s.start_date ASC`).bind(owner, projectId),
+    db
+      .prepare(`${LIST_DOCUMENT_SELECT} WHERE d.owner_sub = ? AND d.project_id = ? AND d.status <> 'draft' ORDER BY d.updated_at DESC`)
+      .bind(owner, projectId),
+    db.prepare(`${ITEM_SELECT} WHERE i.owner_sub = ? AND i.project_id = ? ORDER BY i.position ASC, i.created_at ASC`).bind(owner, projectId),
+    db.prepare(`${RISK_SELECT} WHERE r.owner_sub = ? AND r.project_id = ? ORDER BY (r.likelihood * r.impact) DESC`).bind(owner, projectId),
+    db
+      .prepare(
+        `${MEETING_SELECT} WHERE m.owner_sub = ? AND m.project_id = ?
+         AND m.kind IN ('kickoff','planning','review','status','steering') ORDER BY m.held_at DESC LIMIT 20`,
+      )
+      .bind(owner, projectId),
+    db.prepare(`SELECT * FROM attachments WHERE owner_sub = ? AND project_id = ? ORDER BY created_at DESC`).bind(owner, projectId),
+  ])
+
+  const body: PortalProject & { attachments: ReturnType<typeof mapAttachment>[] } = {
+    project: mapProject(project.results[0] as Record<string, unknown>),
+    sprints: (sprints.results as Record<string, unknown>[]).map(mapSprint),
+    documents: (documents.results as Record<string, unknown>[]).map(mapDocument),
+    items: (items.results as Record<string, unknown>[]).map(mapItem),
+    risks: (risks.results as Record<string, unknown>[]).map(mapRisk),
+    meetings: (meetings.results as Record<string, unknown>[]).map(mapMeeting),
+    attachments: (attachments.results as Record<string, unknown>[]).map(mapAttachment),
+  }
+  return privateJson(c, body)
+})
+
+portal.get('/documents/:id', async (c) => {
+  const db = c.get('db')
+  const { owner, clientId } = await clientOf(c)
+  if (!clientId) return c.json({ error: 'This account is not linked to a client yet.' }, 403)
+  const row = await db
+    .prepare(
+      `${DOCUMENT_SELECT} WHERE d.owner_sub = ? AND d.id = ? AND d.status <> 'draft'
+       AND d.project_id IN (SELECT id FROM projects WHERE owner_sub = ? AND client_id = ?)`,
+    )
+    .bind(owner, c.req.param('id'), owner, clientId)
+    .first()
+  if (!row) return c.json({ error: 'Not found.' }, 404)
+  return privateJson(c, { document: mapDocument(row as Record<string, unknown>) })
+})
+
+// A client may sign a document that the delivery team has put into review. The
+// portal guard allows this one mutation; status is pinned to 'signed'.
+portal.post('/documents/:id/sign', async (c) => {
+  const db = c.get('db')
+  const { owner, clientId } = await clientOf(c)
+  if (!clientId) return c.json({ error: 'This account is not linked to a client yet.' }, 403)
+  const documentId = c.req.param('id')
+  const existing = await db
+    .prepare(
+      `SELECT d.id, d.status FROM documents d
+       WHERE d.owner_sub = ? AND d.id = ?
+       AND d.project_id IN (SELECT id FROM projects WHERE owner_sub = ? AND client_id = ?)`,
+    )
+    .bind(owner, documentId, owner, clientId)
+    .first<{ id: string; status: string }>()
+  if (!existing) return c.json({ error: 'Not found.' }, 404)
+  if (existing.status === 'signed') return c.json({ error: 'Already signed off.' }, 409)
+  if (existing.status !== 'in_review') return c.json({ error: 'This document is not awaiting your sign-off yet.' }, 409)
+
+  await db.prepare(`UPDATE documents SET status = 'signed', signed_off_at = ?, updated_at = ? WHERE owner_sub = ? AND id = ?`).bind(now(), now(), owner, documentId).run()
+  const row = await db.prepare(`${DOCUMENT_SELECT} WHERE d.owner_sub = ? AND d.id = ?`).bind(owner, documentId).first()
+  inBackground(c, notifySigned(c.env, db, owner, documentId, c.get('identity').email ?? null, appOrigin(c.env, c.req.raw)))
+  return privateJson(c, { document: mapDocument(row as Record<string, unknown>) })
+})
