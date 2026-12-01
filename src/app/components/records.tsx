@@ -278,7 +278,7 @@ export function PhaseChecklist({
     ['project', 'documents', 'overview'],
     {
       onSuccess: (result) => {
-        toast('Document created from template')
+        toast('Document drafted from project data')
         onOpen(result.document.id)
       },
     },

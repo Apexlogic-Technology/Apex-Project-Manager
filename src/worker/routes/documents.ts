@@ -3,7 +3,7 @@ import { Hono } from 'hono'
 import { appOrigin, privateJson } from '../auth'
 import { id, mapAttachment, mapDocument, now } from '../db'
 import { DOCUMENT_SELECT } from '../db'
-import { documentTemplate } from '../docs'
+import { draftContextFromRows, draftDocument } from '../drafts'
 import { inBackground, notifyAwaitingSignoff } from '../notify'
 import type { AppContext } from '../env'
 import { deleteAttachments } from '../storage'
@@ -78,11 +78,12 @@ documents.post('/', async (c) => {
   if (!input.kind || !KINDS.has(input.kind)) return c.json({ error: 'Choose a document type.' }, 400)
   const project = await db
     .prepare(
-      `SELECT p.name, p.code, c.name AS client_name FROM projects p LEFT JOIN clients c ON c.id = p.client_id AND c.owner_sub = p.owner_sub
+      `SELECT p.*, c.name AS client_name, c.industry AS client_industry, c.primary_contact AS client_contact, c.location AS client_location
+       FROM projects p LEFT JOIN clients c ON c.id = p.client_id AND c.owner_sub = p.owner_sub
        WHERE p.owner_sub = ? AND p.id = ?`,
     )
     .bind(owner, input.projectId)
-    .first<{ name: string; code: string; client_name: string | null }>()
+    .first<Record<string, unknown>>()
   if (!project) return c.json({ error: 'Project not found.' }, 404)
   const existing = await db
     .prepare(`SELECT id FROM documents WHERE owner_sub = ? AND project_id = ? AND kind = ?`)
@@ -92,6 +93,25 @@ documents.post('/', async (c) => {
   const meta = docMeta(input.kind)
   const documentId = id()
   const t = now()
+  // Draft from the project's own records so the document opens with real
+  // content, not an empty skeleton.
+  const [sprintRows, itemRows, riskRows] = await db.batch([
+    db
+      .prepare(`SELECT name, goal, start_date, end_date, status, capacity, completed_points FROM sprints WHERE owner_sub = ? AND project_id = ? ORDER BY start_date`)
+      .bind(owner, input.projectId),
+    db
+      .prepare(`SELECT title, type, priority, points, status FROM items WHERE owner_sub = ? AND project_id = ? ORDER BY position LIMIT 200`)
+      .bind(owner, input.projectId),
+    db
+      .prepare(`SELECT title, kind, likelihood, impact, status, owner, mitigation FROM risks WHERE owner_sub = ? AND project_id = ? ORDER BY likelihood * impact DESC LIMIT 50`)
+      .bind(owner, input.projectId),
+  ])
+  const draft = draftContextFromRows(
+    project,
+    sprintRows.results as Record<string, unknown>[],
+    itemRows.results as Record<string, unknown>[],
+    riskRows.results as Record<string, unknown>[],
+  )
   await db
     .prepare(
       `INSERT INTO documents (id, owner_sub, project_id, phase, kind, title, status, owner, body, signed_off_at, created_at, updated_at)
@@ -105,7 +125,7 @@ documents.post('/', async (c) => {
       meta.key,
       input.title?.trim().slice(0, 160) || meta.label,
       input.owner?.trim().slice(0, 80) || null,
-      input.body ?? documentTemplate(meta.key, { name: project.name, clientName: project.client_name, code: project.code }),
+      input.body ?? draftDocument(meta.key, draft),
       t,
       t,
     )

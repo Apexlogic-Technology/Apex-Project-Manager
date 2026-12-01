@@ -44,7 +44,12 @@ settings.post('/branding/logo', async (c) => {
   if (!manager(c)) return c.json({ error: 'Only an owner or admin can change branding.' }, 403)
   const form = await c.req.formData()
   const file = form.get('logo')
-  if (!(file instanceof File)) return c.json({ error: 'Choose an image file.' }, 400)
+  // Duck-type the upload: the multipart parser's File class is not always the
+  // same constructor as the global one, so `instanceof File` can reject a
+  // perfectly valid image.
+  if (!file || typeof file === 'string' || typeof file.arrayBuffer !== 'function') {
+    return c.json({ error: 'Choose an image file.' }, 400)
+  }
   if (!LOGO_TYPES.has(file.type)) return c.json({ error: 'Use a PNG, JPEG, WebP or GIF image.' }, 400)
   if (file.size > LOGO_BYTES) return c.json({ error: 'The logo must be 512 KB or smaller.' }, 400)
   const data = Buffer.from(await file.arrayBuffer()).toString('base64')
