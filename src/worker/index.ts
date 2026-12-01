@@ -14,7 +14,9 @@ import { github } from './routes/github'
 import { items } from './routes/items'
 import { meetings } from './routes/meetings'
 import { members } from './routes/members'
+import { messages } from './routes/messages'
 import { portal } from './routes/portal'
+import { settings } from './routes/settings'
 import { projects } from './routes/projects'
 import { risks } from './routes/risks'
 import { sprints } from './routes/sprints'
@@ -61,11 +63,14 @@ api.use('*', async (c, next) => {
   // mutation from it (signing a document).
   const path = c.req.path
   if (path === '/api/me' || path.startsWith('/api/portal')) return next()
+  // The workspace logo is part of the portal's own chrome.
+  if (path === '/api/branding/logo' && c.req.method === 'GET') return next()
   return c.json({ error: 'Client accounts have read-only access to the portal.' }, 403)
 })
 api.use('*', auditTrail)
 
 api.route('/', workspace)
+api.route('/', settings)
 api.route('/clients', clients)
 api.route('/projects', projects)
 api.route('/sprints', sprints)
@@ -76,6 +81,7 @@ api.route('/meetings', meetings)
 api.route('/attachments', attachments)
 api.route('/billing', billing)
 api.route('/members', members)
+api.route('/', messages)
 api.route('/portal', portal)
 api.route('/export', exportRoutes)
 api.route('/github', github)

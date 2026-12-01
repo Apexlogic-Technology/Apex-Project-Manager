@@ -398,7 +398,7 @@ authRoutes.post('/password/forgot', async (c) => {
     await db.prepare(`DELETE FROM password_reset_tokens WHERE account_sub = ? AND (expires_at <= ? OR token_hash <> ?)`).bind(account.sub, now, sessionDigest(c.env.SESSION_SECRET, token)).run()
     const url = `${appOrigin(c.env, c.req.raw)}/reset-password?token=${encodeURIComponent(token)}`
     try {
-      await sendPasswordResetEmail(c.env, email, url)
+      await sendPasswordResetEmail(c.env, db, email, url)
     } catch (error) {
       console.error('Password reset email failed', error instanceof Error ? error.message : error)
     }

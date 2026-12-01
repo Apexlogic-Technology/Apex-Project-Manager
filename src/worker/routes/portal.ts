@@ -1,9 +1,10 @@
 import { Hono } from 'hono'
 
 import { appOrigin, privateJson } from '../auth'
-import { DOCUMENT_SELECT, ITEM_SELECT, MEETING_SELECT, PROJECT_SELECT, RISK_SELECT, SPRINT_SELECT, mapAttachment, mapDocument, mapItem, mapMeeting, mapProject, mapRisk, mapSprint, now } from '../db'
+import { DOCUMENT_SELECT, ITEM_SELECT, MEETING_SELECT, PROJECT_SELECT, RISK_SELECT, SPRINT_SELECT, id, mapAttachment, mapDocument, mapItem, mapMeeting, mapProject, mapRisk, mapSprint, now } from '../db'
 import type { AppContext, Database } from '../env'
-import { inBackground, notifySigned } from '../notify'
+import { inBackground, notifySigned, notifyThreadMessage } from '../notify'
+import { cleanBody, cleanSubject, insertMessage, mapThread, threadDetail, THREAD_LIST } from './messages'
 import type { PortalOverview, PortalProject } from '../../shared/types'
 
 // Read-only client portal. A client account is pinned to one client; every
@@ -190,4 +191,98 @@ portal.post('/documents/:id/sign', async (c) => {
   const row = await db.prepare(`${DOCUMENT_SELECT} WHERE d.owner_sub = ? AND d.id = ?`).bind(owner, documentId).first()
   inBackground(c, notifySigned(c.env, db, owner, documentId, c.get('identity').email ?? null, appOrigin(c.env, c.req.raw)))
   return privateJson(c, { document: mapDocument(row as Record<string, unknown>) })
+})
+
+// Conversations and support tickets. A client contact sees only threads pinned
+// to their own client, and may open a new ticket or reply to an open one.
+
+portal.get('/threads', async (c) => {
+  const db = c.get('db')
+  const { owner, clientId } = await clientOf(c)
+  if (!clientId) return c.json({ error: 'This account is not linked to a client yet.' }, 403)
+  const rows = await db
+    .prepare(`${THREAD_LIST} WHERE t.owner_sub = ? AND t.client_id = ? ORDER BY t.status = 'closed', t.last_message_at DESC LIMIT 100`)
+    .bind(owner, clientId)
+    .all<Record<string, unknown>>()
+  return privateJson(c, { items: rows.results.map((row) => mapThread(row, 'client')) })
+})
+
+portal.get('/threads/:id', async (c) => {
+  const db = c.get('db')
+  const { owner, clientId } = await clientOf(c)
+  if (!clientId) return c.json({ error: 'This account is not linked to a client yet.' }, 403)
+  const detail = await threadDetail(db, owner, c.req.param('id'), 'client', clientId)
+  if (!detail) return c.json({ error: 'Not found.' }, 404)
+  if (detail.thread.unread) {
+    await db.prepare(`UPDATE threads SET unread_client = 0 WHERE owner_sub = ? AND id = ?`).bind(owner, detail.thread.id).run()
+    detail.thread.unread = 0
+  }
+  return privateJson(c, detail)
+})
+
+portal.post('/threads', async (c) => {
+  const db = c.get('db')
+  const { owner, clientId } = await clientOf(c)
+  if (!clientId) return c.json({ error: 'This account is not linked to a client yet.' }, 403)
+  const identity = c.get('identity')
+  const input = await c.req.json<{ subject?: string; body?: string; projectId?: string | null; kind?: string }>()
+  const subject = cleanSubject(input.subject)
+  const body = cleanBody(input.body)
+  if (!subject || !body) return c.json({ error: 'Give your request a subject and describe it.' }, 400)
+  let projectId: string | null = null
+  if (input.projectId) {
+    const project = await db
+      .prepare(`SELECT id FROM projects WHERE owner_sub = ? AND client_id = ? AND id = ?`)
+      .bind(owner, clientId, input.projectId)
+      .first()
+    if (!project) return c.json({ error: 'That project is not yours.' }, 400)
+    projectId = input.projectId
+  }
+  const kind = input.kind === 'chat' ? 'chat' : 'ticket'
+  const threadId = id()
+  const t = now()
+  await db.batch([
+    db
+      .prepare(
+        `INSERT INTO threads (id, owner_sub, client_id, project_id, kind, subject, status, created_by_role, unread_internal, unread_client, last_message_at, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, 'open', 'client', 1, 0, ?, ?, ?)`,
+      )
+      .bind(threadId, owner, clientId, projectId, kind, subject, t, t, t),
+    db
+      .prepare(
+        `INSERT INTO thread_messages (id, owner_sub, thread_id, author_sub, author_name, author_role, body, created_at)
+         VALUES (?, ?, ?, ?, ?, 'client', ?, ?)`,
+      )
+      .bind(id(), owner, threadId, identity.sub, identity.name ?? identity.email, body, t),
+  ])
+  inBackground(c, notifyThreadMessage(c.env, db, owner, threadId, 'client', identity.name ?? identity.email ?? null, appOrigin(c.env, c.req.raw)))
+  const detail = await threadDetail(db, owner, threadId, 'client', clientId)
+  return privateJson(c, detail, 201)
+})
+
+portal.post('/threads/:id/messages', async (c) => {
+  const db = c.get('db')
+  const { owner, clientId } = await clientOf(c)
+  if (!clientId) return c.json({ error: 'This account is not linked to a client yet.' }, 403)
+  const identity = c.get('identity')
+  const threadId = c.req.param('id')
+  const thread = await db
+    .prepare(`SELECT id, status FROM threads WHERE owner_sub = ? AND client_id = ? AND id = ?`)
+    .bind(owner, clientId, threadId)
+    .first<{ id: string; status: string }>()
+  if (!thread) return c.json({ error: 'Not found.' }, 404)
+  if (thread.status === 'closed') return c.json({ error: 'This request is closed. Open a new one to continue.' }, 409)
+  const input = await c.req.json<{ body?: unknown }>()
+  const body = cleanBody(input.body)
+  if (!body) return c.json({ error: 'Write a message first.' }, 400)
+  const message = await insertMessage(db, {
+    owner,
+    threadId,
+    body,
+    authorSub: identity.sub,
+    authorName: identity.name ?? identity.email ?? null,
+    authorRole: 'client',
+  })
+  inBackground(c, notifyThreadMessage(c.env, db, owner, threadId, 'client', message.authorName, appOrigin(c.env, c.req.raw)))
+  return privateJson(c, { message }, 201)
 })

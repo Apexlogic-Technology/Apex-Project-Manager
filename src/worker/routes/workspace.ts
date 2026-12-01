@@ -4,7 +4,9 @@ import { canManageMembers } from '../access'
 import { privateJson } from '../auth'
 import { PROJECT_SELECT, RISK_SELECT, mapDocument, mapProject, mapRisk, now } from '../db'
 import type { AppContext, Database, Identity } from '../env'
-import { notificationsEnabled } from '../notify'
+import { emailEnabled } from '../notify'
+import { unreadThreads } from './messages'
+import { brandingFor } from '../settings'
 import { clearWorkspace, seedWorkspace } from '../seed'
 import { GATE_DOCUMENTS, PROJECT_PHASES, type ActivityEntry, type Me, type Overview } from '../../shared/types'
 
@@ -76,6 +78,8 @@ workspace.get('/me', async (c) => {
     clientName = client?.name ?? null
   }
 
+  const branding = await brandingFor(db, access.ownerSub)
+
   const body: Me = {
     user: {
       sub: identity.sub,
@@ -91,8 +95,10 @@ workspace.get('/me', async (c) => {
       database: true,
       files: Boolean(c.env.ATTACHMENTS_DIR),
       auth: 'password',
-      email: notificationsEnabled(c.env),
+      email: await emailEnabled(c.env, db),
     },
+    branding: { tagline: branding.tagline, logoUrl: branding.logoUrl },
+    unreadMessages: access.role === 'client' ? 0 : await unreadThreads(db, access.ownerSub),
   }
   return privateJson(c, body)
 })

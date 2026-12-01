@@ -365,6 +365,51 @@ const MIGRATIONS = [
       `CREATE UNIQUE INDEX IF NOT EXISTS invoice_lines_time_entry ON invoice_lines(owner_sub, time_entry_id) WHERE time_entry_id IS NOT NULL`,
     ],
   },
+  {
+    version: 6,
+    statements: [
+      // Platform branding: the workspace name lives on workspaces, the logo and
+      // tagline live here so the sidebar, portal and emails can use them.
+      `CREATE TABLE IF NOT EXISTS workspace_branding (
+        owner_sub TEXT PRIMARY KEY,
+        tagline TEXT,
+        logo_data TEXT,
+        logo_mime TEXT,
+        updated_at BIGINT NOT NULL
+      )`,
+      // One conversation per thread, either a client chat or a support ticket.
+      // unread counters are kept per side so the badge does not need a join.
+      `CREATE TABLE IF NOT EXISTS threads (
+        id TEXT PRIMARY KEY,
+        owner_sub TEXT NOT NULL,
+        client_id TEXT NOT NULL,
+        project_id TEXT,
+        kind TEXT NOT NULL DEFAULT 'chat' CHECK (kind IN ('chat','ticket')),
+        subject TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','closed')),
+        priority TEXT NOT NULL DEFAULT 'normal' CHECK (priority IN ('low','normal','high')),
+        created_by_role TEXT NOT NULL,
+        unread_internal INTEGER NOT NULL DEFAULT 0,
+        unread_client INTEGER NOT NULL DEFAULT 0,
+        last_message_at BIGINT NOT NULL,
+        created_at BIGINT NOT NULL,
+        updated_at BIGINT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS threads_owner ON threads(owner_sub, status, last_message_at DESC)`,
+      `CREATE INDEX IF NOT EXISTS threads_client ON threads(owner_sub, client_id, last_message_at DESC)`,
+      `CREATE TABLE IF NOT EXISTS thread_messages (
+        id TEXT PRIMARY KEY,
+        owner_sub TEXT NOT NULL,
+        thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
+        author_sub TEXT,
+        author_name TEXT,
+        author_role TEXT NOT NULL,
+        body TEXT NOT NULL,
+        created_at BIGINT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS thread_messages_thread ON thread_messages(owner_sub, thread_id, created_at)`,
+    ],
+  },
 ]
 const ready = new WeakMap<object, Promise<void>>()
 

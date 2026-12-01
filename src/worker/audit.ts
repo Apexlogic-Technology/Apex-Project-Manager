@@ -16,6 +16,9 @@ const ENTITY_LABELS: Record<string, string> = {
   workspace: 'workspace',
   portal: 'portal',
   export: 'export',
+  threads: 'conversation',
+  settings: 'settings',
+  branding: 'branding',
 }
 
 export function entityLabel(segment: string): string {
@@ -31,7 +34,7 @@ export function actionFor(method: string, body: Record<string, unknown> | null):
   return 'updated'
 }
 
-const NESTED = ['document', 'attachment', 'project', 'item', 'risk', 'meeting', 'sprint', 'client', 'member'] as const
+const NESTED = ['document', 'attachment', 'project', 'item', 'risk', 'meeting', 'sprint', 'client', 'member', 'thread', 'message'] as const
 
 export type MutationRecord = Record<string, unknown>
 

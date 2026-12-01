@@ -15,6 +15,8 @@ import type {
   Risk,
   SearchResults,
   Sprint,
+  ThreadDetail,
+  ThreadSummary,
   WorkItem,
 } from '../../shared/types'
 
@@ -173,6 +175,54 @@ export const useActivity = (projectId?: string) =>
     queryFn: () => api<{ items: ActivityEntry[] }>(`/activity?limit=120${projectId ? `&projectId=${projectId}` : ''}`),
   })
 
+// Conversations and support tickets. Polling keeps an open thread current
+// without a second realtime connection.
+
+export interface ThreadFilters {
+  status?: 'open' | 'closed'
+  kind?: 'chat' | 'ticket'
+  clientId?: string
+}
+
+const threadQuery = (filters: ThreadFilters) => {
+  const params = new URLSearchParams()
+  if (filters.status) params.set('status', filters.status)
+  if (filters.kind) params.set('kind', filters.kind)
+  if (filters.clientId) params.set('clientId', filters.clientId)
+  return params.toString()
+}
+
+export const useThreads = (filters: ThreadFilters = {}) =>
+  useQuery({
+    queryKey: ['threads', filters],
+    queryFn: () => api<{ items: ThreadSummary[]; unread: number }>(`/threads?${threadQuery(filters)}`),
+    placeholderData: (previous) => previous,
+    refetchInterval: 20_000,
+  })
+
+export const useThread = (id: string | null) =>
+  useQuery({
+    queryKey: ['thread', id],
+    queryFn: () => api<ThreadDetail>(`/threads/${id}`),
+    enabled: Boolean(id),
+    refetchInterval: 15_000,
+  })
+
+export const usePortalThreads = () =>
+  useQuery({
+    queryKey: ['portal-threads'],
+    queryFn: () => api<{ items: ThreadSummary[] }>('/portal/threads'),
+    refetchInterval: 20_000,
+  })
+
+export const usePortalThread = (id: string | null) =>
+  useQuery({
+    queryKey: ['portal-thread', id],
+    queryFn: () => api<ThreadDetail>(`/portal/threads/${id}`),
+    enabled: Boolean(id),
+    refetchInterval: 15_000,
+  })
+
 // Client portal. A client account only ever sees its own engagement.
 
 export const usePortal = () =>
@@ -222,6 +272,14 @@ export function useApiMutation<TInput, TResult>(
     },
     onError: options?.onError,
   })
+}
+
+export async function signOut(): Promise<void> {
+  try {
+    await api('/auth/logout', { method: 'POST' })
+  } finally {
+    window.location.assign('/')
+  }
 }
 
 export async function uploadAttachment(

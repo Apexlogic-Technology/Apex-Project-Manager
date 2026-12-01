@@ -1,6 +1,7 @@
 import { Download, Plus, Trash2, Users } from 'lucide-react'
 import { useEffect, useState } from 'react'
 
+import { BrandingSection, ClientOnboarding, EmailSection } from '../components/settings-sections'
 import { Avatar, Badge, Button, ConfirmDialog, Dialog, Field, Input, PageHeader, Select, useToast } from '../components/ui'
 import { api, useApiMutation, useClients, useMe, useMembers } from '../lib/api'
 import { MEMBER_ROLES, type Member, type MemberRole } from '../../shared/types'
@@ -8,16 +9,12 @@ import { MEMBER_ROLES, type Member, type MemberRole } from '../../shared/types'
 export function Settings() {
   const { data: me } = useMe()
   const toast = useToast()
-  const [name, setName] = useState<string | null>(null)
   const [confirm, setConfirm] = useState<'reset' | 'clear' | null>(null)
   const [currentPassword, setCurrentPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
 
   const invalidate = ['me', 'overview', 'projects', 'project', 'clients', 'client', 'items', 'documents', 'document', 'risks', 'meetings']
 
-  const rename = useApiMutation((value: string) => api('/workspace', { method: 'PATCH', json: { name: value } }), ['me'], {
-    onSuccess: () => toast('Workspace renamed'),
-  })
   const reset = useApiMutation(() => api('/workspace/reset', { method: 'POST' }), invalidate, {
     onSuccess: () => {
       setConfirm(null)
@@ -32,7 +29,6 @@ export function Settings() {
   })
 
   if (!me) return null
-  const value = name ?? me.workspace.name
 
   return (
     <div className="mx-auto max-w-[720px] p-5 sm:p-8">
@@ -83,25 +79,12 @@ export function Settings() {
       </section>
 
       <section className="mt-8">
-        <h2 className="text-[14px] font-semibold">Workspace</h2>
-        <form
-          onSubmit={(e) => {
-            e.preventDefault()
-            if (value.trim() && value !== me.workspace.name) rename.mutate(value.trim())
-          }}
-          className="mt-3 flex items-end gap-2"
-        >
-          <Field label="Name" className="flex-1">
-            <Input value={value} onChange={(e) => setName(e.target.value)} maxLength={60} />
-          </Field>
-          <Button variant="primary" type="submit" loading={rename.isPending} disabled={!value.trim() || value === me.workspace.name}>
-            Save
-          </Button>
-        </form>
+        <BrandingSection canManage={me.membership.role === 'owner' || me.membership.role === 'admin'} />
       </section>
 
       <section className="mt-8">
         <TeamSection currentRole={me.membership.role} />
+        <ClientOnboarding />
       </section>
 
       <section className="mt-8">
@@ -111,7 +94,7 @@ export function Settings() {
             ['Database', me.capabilities.database, 'PostgreSQL via DATABASE_URL'],
             ['File storage', me.capabilities.files, 'Self-hosted ATTACHMENTS_DIR'],
             ['Password accounts', me.capabilities.auth === 'password', 'Provisioned server-side sessions'],
-            ['Email notifications', me.capabilities.email, 'SMTP_HOST and SMTP_FROM'],
+            ['Email notifications', me.capabilities.email, 'Email settings below, or SMTP_HOST and SMTP_FROM'],
           ].map(([label, ok, detail]) => (
             <li key={label as string} className="flex h-13 items-center gap-3 px-4">
               <span className="min-w-0 flex-1">
@@ -124,6 +107,10 @@ export function Settings() {
             </li>
           ))}
         </ul>
+      </section>
+
+      <section className="mt-8">
+        <EmailSection currentRole={me.membership.role} />
       </section>
 
       <section className="mt-8">

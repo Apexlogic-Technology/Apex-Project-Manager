@@ -5,7 +5,9 @@ import {
   FolderKanban,
   LayoutGrid,
   Layers,
+  LogOut,
   Menu as MenuIcon,
+  MessagesSquare,
   Search,
   ShieldCheck,
   Settings as SettingsIcon,
@@ -16,7 +18,7 @@ import {
 import { useEffect, useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router'
 
-import { useMe } from '../lib/api'
+import { signOut, useMe } from '../lib/api'
 import { cx } from '../lib/cx'
 import { CommandPalette } from './CommandPalette'
 import { Avatar } from './ui'
@@ -28,10 +30,14 @@ const teamLinks = [
   { to: '/documents', label: 'Documents', icon: FileText },
   { to: '/risks', label: 'Risks & issues', icon: ShieldAlert },
   { to: '/clients', label: 'Clients', icon: Building2 },
+  { to: '/messages', label: 'Messages', icon: MessagesSquare },
   { to: '/time', label: 'Time & invoices', icon: Clock3 },
 ]
 
-const clientLinks = [{ to: '/', label: 'Your portal', icon: Sparkles, end: true }]
+const clientLinks = [
+  { to: '/', label: 'Your portal', icon: Sparkles, end: true },
+  { to: '/messages', label: 'Messages & support', icon: MessagesSquare },
+]
 
 export function Shell() {
   const { data: me } = useMe()
@@ -55,21 +61,33 @@ export function Shell() {
   const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
   const isClient = me?.membership.role === 'client'
   const links = isClient ? clientLinks : teamLinks
-  const title = me?.membership.clientName ?? me?.workspace.name ?? 'Your Studio'
+  const title = me?.workspace.name ?? 'Your Studio'
+  const logoUrl = me?.branding?.logoUrl ?? null
+
+  useEffect(() => {
+    if (title) document.title = title
+  }, [title])
 
   const sidebar = (
     <div className="flex h-full flex-col px-3 py-3">
       <div className="flex h-10 items-center gap-2.5 px-2">
-        <span className="grid size-7 place-items-center rounded-[9px] bg-fg text-white">
-          <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-            <path d="M4 6h16" />
-            <path d="M4 12h10" />
-            <path d="M4 18h6" />
-            <path d="M18 15v6" />
-            <path d="M15 18h6" />
-          </svg>
+        {logoUrl ? (
+          <img src={logoUrl} alt="" className="size-7 shrink-0 rounded-[9px] object-contain" />
+        ) : (
+          <span className="grid size-7 place-items-center rounded-[9px] bg-fg text-white">
+            <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+              <path d="M4 6h16" />
+              <path d="M4 12h10" />
+              <path d="M4 18h6" />
+              <path d="M18 15v6" />
+              <path d="M15 18h6" />
+            </svg>
+          </span>
+        )}
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-[14px] font-semibold tracking-tight">{title}</span>
+          {me?.branding?.tagline && <span className="block truncate text-[11px] text-faint">{me.branding.tagline}</span>}
         </span>
-        <span className="truncate text-[14px] font-semibold tracking-tight">{title}</span>
       </div>
 
       {!isClient && (
@@ -98,7 +116,12 @@ export function Shell() {
             }
           >
             <Icon className="size-4" />
-            {label}
+            <span className="min-w-0 flex-1 truncate">{label}</span>
+            {to === '/messages' && !isClient && Boolean(me?.unreadMessages) && (
+              <span className="grid h-5 min-w-5 place-items-center rounded-full bg-fg px-1 text-[10.5px] font-semibold text-white tabular-nums">
+                {me?.unreadMessages}
+              </span>
+            )}
           </NavLink>
         ))}
       </nav>
@@ -131,12 +154,21 @@ export function Shell() {
           Security
         </NavLink>
         {me && (
-          <div className="mt-1 flex items-center gap-2.5 rounded-control px-2 py-2">
+          <div className="mt-1 flex items-center gap-2 rounded-control px-2 py-2">
             <Avatar name={me.user.name ?? me.user.email ?? 'You'} hue={210} src={me.user.picture} size={28} />
-            <span className="min-w-0">
+            <span className="min-w-0 flex-1">
               <span className="block truncate text-[13px] font-medium">{me.user.name ?? 'Signed in'}</span>
               {me.user.email && <span className="block truncate text-[11.5px] text-faint">{me.user.email}</span>}
             </span>
+            <button
+              type="button"
+              aria-label="Sign out"
+              title="Sign out"
+              onClick={() => void signOut()}
+              className="grid size-8 shrink-0 place-items-center rounded-tile text-muted transition-colors hover:bg-surface-2 hover:text-fg"
+            >
+              <LogOut className="size-4" />
+            </button>
           </div>
         )}
       </div>

@@ -19,6 +19,8 @@ const PortalHome = lazy(() => import('./pages/Portal').then((module) => ({ defau
 const PortalProjectPage = lazy(() => import('./pages/Portal').then((module) => ({ default: module.PortalProjectPage })))
 const AccountSecurity = lazy(() => import('./pages/AccountSecurity').then((module) => ({ default: module.AccountSecurity })))
 const TimeInvoices = lazy(() => import('./pages/TimeInvoices').then((module) => ({ default: module.TimeInvoices })))
+const Messages = lazy(() => import('./pages/Messages').then((module) => ({ default: module.Messages })))
+const PortalMessages = lazy(() => import('./pages/PortalMessages').then((module) => ({ default: module.PortalMessages })))
 
 const client = new QueryClient({
   defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false, staleTime: 15_000 } },
@@ -50,6 +52,7 @@ function Gate() {
           <Route element={<Shell />}>
             <Route index element={<PortalHome />} />
             <Route path="projects/:id" element={<PortalProjectPage />} />
+            <Route path="messages" element={<PortalMessages />} />
             <Route path="security" element={<AccountSecurity />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>
@@ -69,6 +72,7 @@ function Gate() {
           <Route path="documents" element={<Documents />} />
           <Route path="risks" element={<Risks />} />
           <Route path="clients" element={<Clients />} />
+          <Route path="messages" element={<Messages />} />
           <Route path="settings" element={<Settings />} />
           <Route path="security" element={<AccountSecurity />} />
           <Route path="time" element={<TimeInvoices />} />

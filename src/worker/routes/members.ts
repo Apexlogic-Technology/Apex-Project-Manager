@@ -99,7 +99,7 @@ members.post('/', async (c) => {
   const workspace = await db.prepare(`SELECT name FROM workspaces WHERE owner_sub = ?`).bind(access.ownerSub).first<{ name: string }>()
   inBackground(
     c,
-    notifyInvite(c.env, workspace?.name ?? 'Delivery Studio', member.email, member.role, member.clientName ?? null, appOrigin(c.env, c.req.raw)),
+    notifyInvite(c.env, db, workspace?.name ?? 'Delivery Studio', member.email, member.role, member.clientName ?? null, appOrigin(c.env, c.req.raw)),
   )
   return privateJson(c, { member }, 201)
 })

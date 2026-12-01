@@ -635,6 +635,8 @@ export interface Me {
   workspace: { name: string; seededAt: number | null }
   membership: { role: MemberRole; clientId: string | null; clientName: string | null }
   capabilities: { database: boolean; files: boolean; auth: 'password'; email: boolean }
+  branding: { tagline: string | null; logoUrl: string | null }
+  unreadMessages: number
 }
 
 export interface Overview {
@@ -726,4 +728,60 @@ export interface PortalProject {
   items: WorkItem[]
   risks: Risk[]
   meetings: Meeting[]
+}
+
+// Conversations: client chat and the support ticket queue. A thread belongs to
+// one client and, optionally, one of that client's projects.
+
+export type ThreadKind = 'chat' | 'ticket'
+export type ThreadStatus = 'open' | 'closed'
+export type ThreadPriority = 'low' | 'normal' | 'high'
+
+export const THREAD_KINDS: { key: ThreadKind; label: string; hint: string }[] = [
+  { key: 'chat', label: 'Conversation', hint: 'An open chat between the team and the client.' },
+  { key: 'ticket', label: 'Support ticket', hint: 'A request that stays open until the team closes it.' },
+]
+
+export interface ThreadSummary {
+  id: string
+  clientId: string
+  clientName?: string | null
+  projectId: string | null
+  projectName?: string | null
+  kind: ThreadKind
+  subject: string
+  status: ThreadStatus
+  priority: ThreadPriority
+  createdByRole: MemberRole
+  unread: number
+  messageCount: number
+  lastMessage: string | null
+  lastMessageRole: MemberRole | null
+  lastMessageAt: number
+  createdAt: number
+}
+
+export interface ThreadMessage {
+  id: string
+  threadId: string
+  authorName: string | null
+  authorRole: MemberRole
+  body: string
+  createdAt: number
+}
+
+export interface ThreadDetail {
+  thread: ThreadSummary
+  messages: ThreadMessage[]
+}
+
+export interface EmailSettingsView {
+  configured: boolean
+  source: 'environment' | 'saved' | 'none'
+  host: string
+  port: number
+  from: string
+  user: string
+  hasPassword: boolean
+  secure: 'on' | 'starttls' | 'off'
 }
