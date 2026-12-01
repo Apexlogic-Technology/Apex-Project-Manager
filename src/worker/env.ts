@@ -50,6 +50,9 @@ export interface Env {
   GITHUB_APP_ID?: string
   GITHUB_APP_SLUG?: string
   GITHUB_APP_PRIVATE_KEY?: string
+  // Paystack secret key for invoice payments. When set it overrides the key
+  // saved in Settings; the workspace bills in Ghana cedis (GHS).
+  PAYSTACK_SECRET_KEY?: string
 }
 
 export type Variables = {

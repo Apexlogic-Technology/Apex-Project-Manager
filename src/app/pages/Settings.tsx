@@ -1,7 +1,7 @@
 import { Download, Plus, Trash2, Users } from 'lucide-react'
 import { useEffect, useState } from 'react'
 
-import { BrandingSection, ClientOnboarding, EmailSection } from '../components/settings-sections'
+import { BrandingSection, ClientOnboarding, EmailSection, PaymentsSection } from '../components/settings-sections'
 import { Avatar, Badge, Button, ConfirmDialog, Dialog, Field, Input, PageHeader, Select, useToast } from '../components/ui'
 import { api, useApiMutation, useClients, useMe, useMembers } from '../lib/api'
 import { MEMBER_ROLES, type Member, type MemberRole } from '../../shared/types'
@@ -111,6 +111,10 @@ export function Settings() {
 
       <section className="mt-8">
         <EmailSection currentRole={me.membership.role} />
+      </section>
+
+      <section className="mt-8">
+        <PaymentsSection currentRole={me.membership.role} />
       </section>
 
       <section className="mt-8">

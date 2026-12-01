@@ -8,6 +8,7 @@ import {
   LogOut,
   Menu as MenuIcon,
   MessagesSquare,
+  Receipt,
   Search,
   ShieldCheck,
   Settings as SettingsIcon,
@@ -36,6 +37,7 @@ const teamLinks = [
 
 const clientLinks = [
   { to: '/', label: 'Your portal', icon: Sparkles, end: true },
+  { to: '/invoices', label: 'Invoices', icon: Receipt },
   { to: '/messages', label: 'Messages & support', icon: MessagesSquare },
 ]
 

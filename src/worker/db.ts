@@ -410,6 +410,47 @@ const MIGRATIONS = [
       `CREATE INDEX IF NOT EXISTS thread_messages_thread ON thread_messages(owner_sub, thread_id, created_at)`,
     ],
   },
+  {
+    version: 7,
+    statements: [
+      // Paystack payments for invoices. The status check widens so an invoice
+      // can be marked paid, and every attempt is kept as its own payment row so
+      // a webhook and a browser callback can both settle the same reference
+      // without double-crediting it.
+      // Drop whatever the original column-level status check was named, then
+      // recreate it with the wider set of statuses.
+      `DO $$
+       DECLARE constraint_name record;
+       BEGIN
+         FOR constraint_name IN
+           SELECT conname FROM pg_constraint
+           WHERE conrelid = 'invoices'::regclass AND contype = 'c' AND pg_get_constraintdef(oid) LIKE '%status%'
+         LOOP
+           EXECUTE format('ALTER TABLE invoices DROP CONSTRAINT %I', constraint_name.conname);
+         END LOOP;
+       END $$`,
+      `ALTER TABLE invoices ADD CONSTRAINT invoices_status_check CHECK (status IN ('draft','issued','paid','cancelled'))`,
+      `ALTER TABLE invoices ADD COLUMN IF NOT EXISTS paid_at BIGINT`,
+      `ALTER TABLE invoices ADD COLUMN IF NOT EXISTS payment_reference TEXT`,
+      `CREATE TABLE IF NOT EXISTS payments (
+        id TEXT PRIMARY KEY,
+        owner_sub TEXT NOT NULL,
+        invoice_id TEXT NOT NULL REFERENCES invoices(id) ON DELETE CASCADE,
+        provider TEXT NOT NULL DEFAULT 'paystack' CHECK (provider IN ('paystack','manual')),
+        reference TEXT NOT NULL UNIQUE,
+        amount_cents BIGINT NOT NULL,
+        currency TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','success','failed','abandoned')),
+        channel TEXT,
+        customer_email TEXT,
+        paid_at BIGINT,
+        created_at BIGINT NOT NULL,
+        updated_at BIGINT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS payments_invoice ON payments(owner_sub, invoice_id)`,
+      `CREATE INDEX IF NOT EXISTS payments_owner ON payments(owner_sub, created_at DESC)`,
+    ],
+  },
 ]
 const ready = new WeakMap<object, Promise<void>>()
 

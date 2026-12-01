@@ -2,7 +2,7 @@ import { createCipheriv, createDecipheriv, createHmac, randomBytes } from 'node:
 
 import type { Database, Env } from './env'
 import type { SmtpConfig } from './smtp'
-import type { EmailSettingsView } from '../shared/types'
+import { INVOICE_CURRENCY, type EmailSettingsView, type PaymentSettingsView } from '../shared/types'
 
 // Workspace-level settings that an owner can change without editing .env:
 // the logo and tagline, and the SMTP relay used for notifications. The SMTP
@@ -11,22 +11,22 @@ import type { EmailSettingsView } from '../shared/types'
 
 const EMAIL_KEYS = ['smtp_host', 'smtp_port', 'smtp_user', 'smtp_pass', 'smtp_from', 'smtp_secure'] as const
 
-function encryptionKey(secret: string): Buffer {
+function encryptionKey(secret: string, context: string): Buffer {
   if (secret.length < 32) throw new Error('SESSION_SECRET must contain at least 32 characters')
-  return createHmac('sha256', secret).update('delivery-studio-smtp-v1').digest()
+  return createHmac('sha256', secret).update(context).digest()
 }
 
-export function encryptSetting(value: string, secret: string): string {
+export function encryptSetting(value: string, secret: string, context = 'delivery-studio-smtp-v1'): string {
   const iv = randomBytes(12)
-  const cipher = createCipheriv('aes-256-gcm', encryptionKey(secret), iv)
+  const cipher = createCipheriv('aes-256-gcm', encryptionKey(secret, context), iv)
   const ciphertext = Buffer.concat([cipher.update(value, 'utf8'), cipher.final()])
   return ['v1', iv, cipher.getAuthTag(), ciphertext].map((part) => (typeof part === 'string' ? part : part.toString('base64url'))).join('.')
 }
 
-export function decryptSetting(value: string, secret: string): string {
+export function decryptSetting(value: string, secret: string, context = 'delivery-studio-smtp-v1'): string {
   const [version, iv, tag, ciphertext] = value.split('.')
   if (version !== 'v1' || !iv || !tag || !ciphertext) throw new Error('Stored secret is not readable')
-  const decipher = createDecipheriv('aes-256-gcm', encryptionKey(secret), Buffer.from(iv, 'base64url'))
+  const decipher = createDecipheriv('aes-256-gcm', encryptionKey(secret, context), Buffer.from(iv, 'base64url'))
   decipher.setAuthTag(Buffer.from(tag, 'base64url'))
   return Buffer.concat([decipher.update(Buffer.from(ciphertext, 'base64url')), decipher.final()]).toString('utf8')
 }
@@ -175,4 +175,74 @@ export async function brandingFor(db: Database, ownerSub: string): Promise<Brand
 export async function workspaceNameFor(db: Database, ownerSub: string, fallback = 'Delivery Studio'): Promise<string> {
   const row = await db.prepare(`SELECT name FROM workspaces WHERE owner_sub = ?`).bind(ownerSub).first<{ name: string }>()
   return row?.name ?? fallback
+}
+
+// Payments. Invoices are billed in Ghana cedis and collected through Paystack;
+// the secret key is encrypted with a key derived from SESSION_SECRET, and
+// PAYSTACK_SECRET_KEY in the environment takes precedence over the saved one.
+
+const PAYSTACK_KEYS = ['paystack_secret_key', 'paystack_public_key'] as const
+const PAYSTACK_CONTEXT = 'delivery-studio-paystack-v1'
+
+export interface PaystackConfig {
+  secretKey: string
+  publicKey: string
+  source: 'environment' | 'saved'
+}
+
+export async function storedPaystack(db: Database, env: Env): Promise<PaystackConfig | null> {
+  const values = await readSettings(db, PAYSTACK_KEYS)
+  const publicKey = values.paystack_public_key ?? ''
+  const envSecret = env.PAYSTACK_SECRET_KEY?.trim()
+  if (envSecret) return { secretKey: envSecret, publicKey, source: 'environment' }
+  if (!values.paystack_secret_key) return null
+  try {
+    return { secretKey: decryptSetting(values.paystack_secret_key, env.SESSION_SECRET, PAYSTACK_CONTEXT), publicKey, source: 'saved' }
+  } catch (error) {
+    console.error('settings', error instanceof Error ? error.message : error)
+    return null
+  }
+}
+
+export async function paymentSettingsView(db: Database, env: Env): Promise<PaymentSettingsView> {
+  const config = await storedPaystack(db, env)
+  const publicKey = config?.publicKey ?? ''
+  return {
+    configured: Boolean(config),
+    source: config?.source ?? 'none',
+    provider: 'paystack',
+    currency: INVOICE_CURRENCY,
+    publicKey,
+    hasSecret: Boolean(config),
+    testMode: publicKey ? publicKey.startsWith('pk_test_') : true,
+  }
+}
+
+export interface PaystackInput {
+  publicKey?: unknown
+  secretKey?: unknown
+}
+
+export async function savePaystack(db: Database, env: Env, input: PaystackInput): Promise<void> {
+  const publicKey = typeof input.publicKey === 'string' ? input.publicKey.trim().slice(0, 200) : ''
+  const secretKey = typeof input.secretKey === 'string' ? input.secretKey.trim().slice(0, 200) : ''
+  if (publicKey && !/^pk_(test|live)_[A-Za-z0-9]+$/.test(publicKey)) {
+    throw new Error('A Paystack public key starts with pk_test_ or pk_live_.')
+  }
+  if (secretKey && !/^sk_(test|live)_[A-Za-z0-9]+$/.test(secretKey)) {
+    throw new Error('A Paystack secret key starts with sk_test_ or sk_live_.')
+  }
+  if (secretKey && env.PAYSTACK_SECRET_KEY) {
+    throw new Error('PAYSTACK_SECRET_KEY is set in the server environment, which takes precedence. Remove it to manage the key here.')
+  }
+  if (publicKey && secretKey && publicKey.startsWith('pk_test_') !== secretKey.startsWith('sk_test_')) {
+    throw new Error('Use the test keys together, or the live keys together.')
+  }
+  const timestamp = Date.now()
+  if (secretKey) await writeSetting(db, 'paystack_secret_key', encryptSetting(secretKey, env.SESSION_SECRET, PAYSTACK_CONTEXT), timestamp)
+  await writeSetting(db, 'paystack_public_key', publicKey, timestamp)
+}
+
+export async function clearPaystack(db: Database): Promise<void> {
+  await db.prepare(`DELETE FROM app_settings WHERE key IN (${PAYSTACK_KEYS.map(() => '?').join(', ')})`).bind(...PAYSTACK_KEYS).run()
 }

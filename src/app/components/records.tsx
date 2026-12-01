@@ -1,4 +1,4 @@
-import { BadgeCheck, Download, FileText, Paperclip, Pencil, Plus, Trash2 } from 'lucide-react'
+import { BadgeCheck, Download, FileText, Paperclip, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 
@@ -147,6 +147,17 @@ export function DocumentDrawer({ id, onClose }: { id: string | null; onClose: ()
     ['document', 'documents', 'project', 'overview'],
     { onSuccess: () => toast('Signed off') },
   )
+  const regenerate = useApiMutation(
+    () => api<{ document: ProjectDocument }>(`/documents/${id}/regenerate`, { method: 'POST' }),
+    ['document', 'documents', 'project', 'overview', 'client'],
+    {
+      onSuccess: () => {
+        setEditing(false)
+        toast('Draft rebuilt from project data')
+      },
+      onError: (error) => toast(error.message, 'danger'),
+    },
+  )
   const remove = useApiMutation(() => api(`/documents/${id}`, { method: 'DELETE' }), ['documents', 'project', 'overview'], {
     onSuccess: () => {
       setDeleting(false)
@@ -173,6 +184,22 @@ export function DocumentDrawer({ id, onClose }: { id: string | null; onClose: ()
                 {doc.status !== 'signed' && (
                   <Button variant="ghost" size="icon-sm" aria-label="Sign off" onClick={() => signOff.mutate(undefined)} loading={signOff.isPending}>
                     <BadgeCheck />
+                  </Button>
+                )}
+                {doc.status !== 'signed' && doc.status !== 'approved' && (
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label="Regenerate from project data"
+                    title="Rebuild this draft from the project's current records"
+                    loading={regenerate.isPending}
+                    onClick={() => {
+                      if (window.confirm('Replace this document’s content with a fresh draft built from the project’s current records? Any edits here will be lost.')) {
+                        regenerate.mutate(undefined)
+                      }
+                    }}
+                  >
+                    <RefreshCw />
                   </Button>
                 )}
                 <Button variant="ghost" size="icon-sm" aria-label="Edit document" onClick={() => setEditing((v) => !v)}>

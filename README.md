@@ -111,9 +111,29 @@ synced.
 
 The Time & invoices workspace records hours and rates, then creates draft
 invoices from selected billable time. Invoices can be issued in the app and
-printed or saved as PDF from a browser; no payments are collected. Currency is
-USD. Tax is a manually entered rate per invoice and is not a jurisdictional
+printed or saved as PDF from a browser. Everything is billed in Ghana cedis
+(GHS). Tax is a manually entered rate per invoice and is not a jurisdictional
 tax calculation.
+
+## Payments (Paystack, GHS)
+
+Invoices collect through Paystack in Ghana cedis. Save the keys in Settings →
+Payments, or set `PAYSTACK_SECRET_KEY` in the server environment, which takes
+precedence. The secret key is encrypted at rest with a key derived from
+`SESSION_SECRET`.
+
+Set the webhook URL in the Paystack dashboard to
+`https://your-origin/api/payments/paystack` and enable the `charge.success`
+event. Paystack signs each delivery with HMAC-SHA512 of the raw body in
+`x-paystack-signature`; unsigned or mismatched calls are rejected. Settlement is
+idempotent: the browser callback and the webhook both resolve the same payment
+reference, and whichever arrives first marks the invoice paid, so a retry cannot
+double-count it.
+
+A client pays from the Invoices page in their portal. The delivery team can also
+open the same checkout link from Time & invoices and send it to the client, or
+mark an invoice paid for a bank transfer or cash received outside Paystack.
+Only issued invoices can be paid; an invoice cannot be edited once issued.
 
 ## Backups and email health alerts
 

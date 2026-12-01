@@ -1,8 +1,14 @@
-const currency = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 })
-const compact = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', notation: 'compact', maximumFractionDigits: 1 })
+// The workspace bills in Ghana cedis, so every amount in the app is formatted
+// as GHS. Invoices store minor units (pesewas), which is what Paystack charges.
+const currency = new Intl.NumberFormat('en-GH', { style: 'currency', currency: 'GHS', maximumFractionDigits: 0 })
+const compact = new Intl.NumberFormat('en-GH', { style: 'currency', currency: 'GHS', notation: 'compact', maximumFractionDigits: 1 })
 
 export const money = (value: number) => currency.format(value)
 export const moneyCompact = (value: number) => compact.format(value)
+
+/** Minor units (pesewas) to a GH₵ amount. */
+export const moneyFromCents = (cents: number, currencyCode = 'GHS') =>
+  new Intl.NumberFormat('en-GH', { style: 'currency', currency: currencyCode }).format(cents / 100)
 
 export function relativeTime(ts: number, now = Date.now()): string {
   const diff = now - ts

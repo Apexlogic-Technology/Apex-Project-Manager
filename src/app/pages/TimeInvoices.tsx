@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 
-import { Button, Card, Field, Input, Select, useToast } from '../components/ui'
+import { Badge, Button, Card, Field, Input, Select, useToast } from '../components/ui'
 import { api, useProjects } from '../lib/api'
+import type { Invoice } from '../../shared/types'
 
 type TimeEntry = {
   id: string
@@ -17,24 +18,8 @@ type TimeEntry = {
   invoiceId: string | null
 }
 
-type Invoice = {
-  id: string
-  invoiceNumber: string
-  projectId: string
-  projectName: string
-  clientName: string
-  currency: string
-  status: 'draft' | 'issued'
-  issueDate: string
-  dueDate: string | null
-  taxRateBps: number
-  subtotalCents: number
-  taxCents: number
-  totalCents: number
-}
-
 const today = () => new Date().toISOString().slice(0, 10)
-const money = (cents: number, currency = 'USD') => new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(cents / 100)
+const money = (cents: number, currency = 'GHS') => new Intl.NumberFormat('en-GH', { style: 'currency', currency }).format(cents / 100)
 
 export function TimeInvoices() {
   const toast = useToast()
@@ -154,6 +139,35 @@ export function TimeInvoices() {
     }
   }
 
+  async function payLink(invoiceId: string) {
+    setBusy(true)
+    setError('')
+    try {
+      const result = await api<{ authorizationUrl: string }>(`/billing/invoices/${invoiceId}/pay`, { method: 'POST' })
+      window.open(result.authorizationUrl, '_blank', 'noopener')
+      toast('Paystack checkout opened')
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Could not open the payment link.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function markPaid(invoiceId: string) {
+    if (!window.confirm('Mark this invoice as paid? Use this for a bank transfer or cash you received outside Paystack.')) return
+    setBusy(true)
+    setError('')
+    try {
+      await api(`/billing/invoices/${invoiceId}/paid`, { method: 'POST', json: {} })
+      await refresh()
+      toast('Invoice marked paid')
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Could not mark the invoice paid.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   async function deleteInvoice(invoiceId: string) {
     if (!window.confirm('Delete this draft invoice? Its time entries will be available for a future invoice.')) return
     setBusy(true)
@@ -174,7 +188,7 @@ export function TimeInvoices() {
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-[24px] font-semibold tracking-[-0.02em]">Time & invoices</h1>
-          <p className="mt-1 text-[13px] text-muted">Track hours by project and create draft USD invoices. Tax is entered manually per invoice.</p>
+          <p className="mt-1 text-[13px] text-muted">Track hours by project and bill in Ghana cedis. Invoices collect through Paystack once it is connected in Settings. Tax is entered manually per invoice.</p>
         </div>
       </header>
 
@@ -195,7 +209,7 @@ export function TimeInvoices() {
               <Field label="Minutes"><Input type="number" min={1} max={1440} required value={minutes} onChange={(event) => setMinutes(event.target.value)} /></Field>
             </div>
             <Field label="Description"><Input maxLength={300} required value={description} onChange={(event) => setDescription(event.target.value)} placeholder="What work was done?" /></Field>
-            <Field label="Hourly rate (USD)">
+            <Field label="Hourly rate (GH₵)">
               <Input type="number" min="0" step="0.01" required value={hourlyRate} onChange={(event) => setHourlyRate(event.target.value)} placeholder="e.g. 125.00" />
             </Field>
             <label className="flex items-center gap-2 text-[12.5px] text-muted">
@@ -256,8 +270,12 @@ export function TimeInvoices() {
                 <span className="block truncate text-[12px] text-faint">{invoice.projectName} · issued {invoice.issueDate} · tax {(invoice.taxRateBps / 100).toFixed(2)}%</span>
               </span>
               <span className="font-medium tabular-nums">{money(invoice.totalCents, invoice.currency)}</span>
-              <span className="rounded-full bg-surface-2 px-2 py-1 text-[11px] capitalize">{invoice.status}</span>
+              <Badge tone={invoice.status === 'paid' ? 'success' : invoice.status === 'issued' ? 'info' : 'neutral'}>
+                {invoice.status === 'paid' ? 'Paid' : invoice.status === 'issued' ? 'Issued' : 'Draft'}
+              </Badge>
               <Button size="sm" onClick={() => window.open(`/api/billing/invoices/${invoice.id}/print`, '_blank', 'noopener')}>Print</Button>
+              {invoice.status === 'issued' && <Button size="sm" variant="primary" disabled={busy} onClick={() => void payLink(invoice.id)}>Pay link</Button>}
+              {invoice.status === 'issued' && <Button size="sm" disabled={busy} onClick={() => void markPaid(invoice.id)}>Mark paid</Button>}
               {invoice.status === 'draft' && <Button size="sm" variant="primary" disabled={busy} onClick={() => issueInvoice(invoice.id)}>Issue</Button>}
               {invoice.status === 'draft' && <Button size="sm" variant="danger" disabled={busy} onClick={() => deleteInvoice(invoice.id)}>Delete</Button>}
             </li>
@@ -265,7 +283,7 @@ export function TimeInvoices() {
           {!invoicesQuery.data?.items.length && <li className="p-8 text-center text-[13px] text-muted">No invoices yet.</li>}
         </ul>
       </section>
-      <p className="mt-4 text-[11.5px] text-faint">Invoices are drafts and printable records only; no payment collection, accounting sync, or legal/tax compliance service is included.</p>
+      <p className="mt-4 text-[11.5px] text-faint">Payments are collected through Paystack when a secret key is saved in Settings → Payments. Print or save an invoice as PDF from the browser; no accounting sync or jurisdictional tax calculation is included.</p>
     </div>
   )
 }

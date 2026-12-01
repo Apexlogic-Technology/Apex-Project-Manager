@@ -4,6 +4,7 @@ import type {
   ActivityEntry,
   Attachment,
   Client,
+  Invoice,
   Meeting,
   Me,
   Member,
@@ -240,6 +241,12 @@ export const usePortalDocument = (id: string | null) =>
     queryKey: ['portal-document', id],
     queryFn: () => api<{ document: ProjectDocument }>(`/portal/documents/${id}`),
     enabled: Boolean(id),
+  })
+
+export const usePortalInvoices = () =>
+  useQuery({
+    queryKey: ['portal-invoices'],
+    queryFn: () => api<{ items: Invoice[]; payments: { configured: boolean; testMode: boolean; publicKey: string } }>('/portal/invoices'),
   })
 
 export const useSearch = (q: string) =>

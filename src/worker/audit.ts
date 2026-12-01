@@ -19,6 +19,7 @@ const ENTITY_LABELS: Record<string, string> = {
   threads: 'conversation',
   settings: 'settings',
   branding: 'branding',
+  billing: 'invoice',
 }
 
 export function entityLabel(segment: string): string {
@@ -27,14 +28,16 @@ export function entityLabel(segment: string): string {
 
 export function actionFor(method: string, body: Record<string, unknown> | null): string {
   if (method === 'DELETE') return 'deleted'
-  // Sign-off and kick-off read better than a generic update in the trail.
+  if (typeof body?.authorizationUrl === 'string') return 'opened a payment link for'
+  // Sign-off, payment and kick-off read better than a generic update.
   if (body?.status === 'signed') return 'signed off'
+  if (body?.status === 'paid') return 'recorded payment for'
   if (method === 'POST') return 'created'
   if (body?.status === 'active') return 'started'
   return 'updated'
 }
 
-const NESTED = ['document', 'attachment', 'project', 'item', 'risk', 'meeting', 'sprint', 'client', 'member', 'thread', 'message'] as const
+const NESTED = ['document', 'attachment', 'project', 'item', 'risk', 'meeting', 'sprint', 'client', 'member', 'thread', 'message', 'invoice', 'payment'] as const
 
 export type MutationRecord = Record<string, unknown>
 

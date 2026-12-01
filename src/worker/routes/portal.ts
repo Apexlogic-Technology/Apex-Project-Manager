@@ -3,7 +3,10 @@ import { Hono } from 'hono'
 import { appOrigin, privateJson } from '../auth'
 import { DOCUMENT_SELECT, ITEM_SELECT, MEETING_SELECT, PROJECT_SELECT, RISK_SELECT, SPRINT_SELECT, id, mapAttachment, mapDocument, mapItem, mapMeeting, mapProject, mapRisk, mapSprint, now } from '../db'
 import type { AppContext, Database } from '../env'
+import { INVOICE_SELECT, invoiceView, type InvoiceRow } from '../invoice'
 import { inBackground, notifySigned, notifyThreadMessage } from '../notify'
+import { PaymentError, startInvoicePayment, verifyAndSettle } from '../payments'
+import { paymentSettingsView } from '../settings'
 import { cleanBody, cleanSubject, insertMessage, mapThread, threadDetail, THREAD_LIST } from './messages'
 import type { PortalOverview, PortalProject } from '../../shared/types'
 
@@ -258,6 +261,82 @@ portal.post('/threads', async (c) => {
   inBackground(c, notifyThreadMessage(c.env, db, owner, threadId, 'client', identity.name ?? identity.email ?? null, appOrigin(c.env, c.req.raw)))
   const detail = await threadDetail(db, owner, threadId, 'client', clientId)
   return privateJson(c, detail, 201)
+})
+
+// Invoices the client can see and pay. Drafts stay inside the workspace until
+// the team issues them.
+
+portal.get('/invoices', async (c) => {
+  const db = c.get('db')
+  const { owner, clientId } = await clientOf(c)
+  if (!clientId) return c.json({ error: 'This account is not linked to a client yet.' }, 403)
+  const rows = await db
+    .prepare(`${INVOICE_SELECT} WHERE i.owner_sub = ? AND i.client_id = ? AND i.status <> 'draft' ORDER BY i.created_at DESC LIMIT 100`)
+    .bind(owner, clientId)
+    .all<InvoiceRow>()
+  const payments = await paymentSettingsView(db, c.env)
+  return privateJson(c, {
+    items: rows.results.map(invoiceView),
+    payments: { configured: payments.configured, testMode: payments.testMode, publicKey: payments.publicKey },
+  })
+})
+
+portal.post('/invoices/:id/pay', async (c) => {
+  const db = c.get('db')
+  const { owner, clientId } = await clientOf(c)
+  if (!clientId) return c.json({ error: 'This account is not linked to a client yet.' }, 403)
+  const invoice = await db
+    .prepare(`${INVOICE_SELECT} WHERE i.owner_sub = ? AND i.client_id = ? AND i.id = ?`)
+    .bind(owner, clientId, c.req.param('id'))
+    .first<InvoiceRow>()
+  if (!invoice) return c.json({ error: 'Not found.' }, 404)
+  try {
+    const { authorizationUrl } = await startInvoicePayment({
+      env: c.env,
+      db,
+      ownerSub: owner,
+      invoice: {
+        id: invoice.id,
+        invoiceNumber: invoice.invoice_number,
+        totalCents: Number(invoice.total_cents),
+        currency: invoice.currency,
+        status: invoice.status,
+      },
+      email: c.get('identity').email,
+      origin: appOrigin(c.env, c.req.raw),
+    })
+    return privateJson(c, { authorizationUrl })
+  } catch (error) {
+    const status = error instanceof PaymentError ? error.status : 502
+    return c.json({ error: error instanceof Error ? error.message : 'Could not start the payment.' }, status as never)
+  }
+})
+
+// Paystack sends the browser back here after checkout. The reference is looked
+// up against this client's own invoices, then verified with Paystack before the
+// invoice is marked paid — a forged query string cannot settle anything.
+portal.get('/payments/callback', async (c) => {
+  const db = c.get('db')
+  const { owner, clientId } = await clientOf(c)
+  const origin = appOrigin(c.env, c.req.raw)
+  const reference = c.req.query('reference')
+  if (!clientId || !reference || reference.length > 128) return c.redirect(`${origin}/invoices?payment=invalid`, 302)
+  const payment = await db
+    .prepare(
+      `SELECT p.id FROM payments p
+       JOIN invoices i ON i.id = p.invoice_id AND i.owner_sub = p.owner_sub
+       WHERE p.owner_sub = ? AND p.reference = ? AND i.client_id = ?`,
+    )
+    .bind(owner, reference, clientId)
+    .first()
+  if (!payment) return c.redirect(`${origin}/invoices?payment=invalid`, 302)
+  try {
+    const result = await verifyAndSettle(c.env, db, reference)
+    return c.redirect(`${origin}/invoices?payment=${result.settled ? 'success' : 'failed'}`, 302)
+  } catch (error) {
+    console.error('payments', error instanceof Error ? error.message : error)
+    return c.redirect(`${origin}/invoices?payment=unknown`, 302)
+  }
 })
 
 portal.post('/threads/:id/messages', async (c) => {

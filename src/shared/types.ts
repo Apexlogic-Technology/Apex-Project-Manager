@@ -785,3 +785,42 @@ export interface EmailSettingsView {
   hasPassword: boolean
   secure: 'on' | 'starttls' | 'off'
 }
+
+// Billing and payments. Amounts are always integer minor units (pesewas) and
+// the workspace bills in Ghana cedis.
+
+export const INVOICE_CURRENCY = 'GHS'
+
+// Paystack settles in the currency's subunit, so a GH₵ invoice is charged in
+// pesewas, which is exactly the cents value stored on the invoice.
+export type InvoiceStatus = 'draft' | 'issued' | 'paid' | 'cancelled'
+
+export interface Invoice {
+  id: string
+  invoiceNumber: string
+  projectId: string | null
+  projectName: string
+  clientName: string
+  currency: string
+  status: InvoiceStatus
+  issueDate: string
+  dueDate: string | null
+  taxRateBps: number
+  subtotalCents: number
+  taxCents: number
+  totalCents: number
+  notes: string | null
+  paidAt: number | null
+  paymentReference: string | null
+  createdAt: number
+}
+
+export interface PaymentSettingsView {
+  configured: boolean
+  source: 'environment' | 'saved' | 'none'
+  provider: 'paystack'
+  currency: typeof INVOICE_CURRENCY
+  publicKey: string
+  hasSecret: boolean
+  testMode: boolean
+}

@@ -15,6 +15,7 @@ import { items } from './routes/items'
 import { meetings } from './routes/meetings'
 import { members } from './routes/members'
 import { messages } from './routes/messages'
+import { paymentWebhook } from './routes/payments'
 import { portal } from './routes/portal'
 import { settings } from './routes/settings'
 import { projects } from './routes/projects'
@@ -51,6 +52,9 @@ app.get('/api/ready', requireDb, async (c) => {
 
 app.use('/api/auth/*', requireDb)
 app.route('/api/auth', authRoutes)
+
+// Paystack calls this server-to-server; the signature check is its auth.
+app.route('/api/payments', paymentWebhook)
 
 const api = new Hono<AppContext>()
 // Order matters: the database must be ready before access resolution, and the

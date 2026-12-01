@@ -1,9 +1,9 @@
-import { Image as ImageIcon, Mail, Send, Trash2, Upload } from 'lucide-react'
+import { CreditCard, Image as ImageIcon, Mail, Send, Trash2, Upload } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 
 import { Badge, Button, Field, Input, Select, useToast } from './ui'
 import { api, useInvalidate, useMe } from '../lib/api'
-import type { EmailSettingsView, MemberRole } from '../../shared/types'
+import type { EmailSettingsView, MemberRole, PaymentSettingsView } from '../../shared/types'
 
 // Platform branding: the name, logo and tagline people see in the app and the
 // client portal. The name is the workspace name, so it also labels exports.
@@ -282,6 +282,121 @@ export function EmailSection({ currentRole }: { currentRole: MemberRole }) {
         <p className="mt-2 text-[11.5px] text-faint">These values come from the server environment. Edit .env and restart the app to change them.</p>
       )}
       {!canManage && <p className="mt-2 text-[11.5px] text-faint">Only an owner or admin can change email settings.</p>}
+    </>
+  )
+}
+
+// Invoice payments through Paystack. The workspace bills in Ghana cedis, so a
+// single currency is shown and collected; the secret key stays encrypted at
+// rest and PAYSTACK_SECRET_KEY in the environment takes precedence.
+export function PaymentsSection({ currentRole }: { currentRole: MemberRole }) {
+  const toast = useToast()
+  const [view, setView] = useState<PaymentSettingsView | null>(null)
+  const [form, setForm] = useState({ publicKey: '', secretKey: '' })
+  const [loading, setLoading] = useState(true)
+  const [busy, setBusy] = useState<'save' | 'remove' | null>(null)
+  const [error, setError] = useState('')
+  const canManage = currentRole === 'owner' || currentRole === 'admin'
+  const fromEnvironment = view?.source === 'environment'
+  const editable = canManage && !fromEnvironment
+  const webhookUrl = typeof window === 'undefined' ? '/api/payments/paystack' : `${window.location.origin}/api/payments/paystack`
+
+  function apply(next: PaymentSettingsView) {
+    setView(next)
+    setForm({ publicKey: next.publicKey, secretKey: '' })
+  }
+
+  useEffect(() => {
+    void api<PaymentSettingsView>('/settings/payments')
+      .then(apply)
+      .catch((caught: unknown) => setError(caught instanceof Error ? caught.message : 'Could not load payment settings.'))
+      .finally(() => setLoading(false))
+  }, [])
+
+  async function save(event: React.FormEvent) {
+    event.preventDefault()
+    setBusy('save')
+    setError('')
+    try {
+      apply(await api<PaymentSettingsView>('/settings/payments', { method: 'PUT', json: form }))
+      toast('Paystack settings saved')
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Could not save the Paystack keys.')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  async function remove() {
+    if (!window.confirm('Remove the saved Paystack keys? Invoice payment links stop working until they are added again.')) return
+    setBusy('remove')
+    setError('')
+    try {
+      apply(await api<PaymentSettingsView>('/settings/payments', { method: 'DELETE' }))
+      toast('Paystack keys removed')
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Could not remove the Paystack keys.')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  return (
+    <>
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="flex items-center gap-1.5 text-[14px] font-semibold">
+          <CreditCard className="size-4 text-faint" />
+          Payments
+        </h2>
+        <Badge tone={view?.configured ? 'success' : 'neutral'} dot>
+          {loading ? 'Checking…' : view?.configured ? (fromEnvironment ? 'From .env' : 'Connected') : 'Not configured'}
+        </Badge>
+      </div>
+      <p className="mt-1 text-[12.5px] text-muted">
+        Issue an invoice, then collect it through Paystack in Ghana cedis (GH₵) by card, mobile money or bank transfer. Your client pays from
+        their portal, or you can open the checkout link and send it to them.
+      </p>
+
+      <form onSubmit={save} className="mt-3 grid gap-3 rounded-card border border-line p-4 sm:grid-cols-2">
+        <Field label="Public key" hint="Starts with pk_test_ or pk_live_">
+          <Input value={form.publicKey} disabled={!editable} autoComplete="off" placeholder="pk_live_…" onChange={(event) => setForm({ ...form, publicKey: event.target.value })} />
+        </Field>
+        <Field label="Secret key" hint={view?.hasSecret ? 'Saved — leave blank to keep it' : 'Encrypted at rest'}> 
+          <Input
+            type="password"
+            value={form.secretKey}
+            disabled={!editable}
+            autoComplete="new-password"
+            placeholder={view?.hasSecret ? '••••••••' : 'sk_live_…'}
+            onChange={(event) => setForm({ ...form, secretKey: event.target.value })}
+          />
+        </Field>
+        <div className="sm:col-span-2 rounded-control bg-surface-2/60 p-3 text-[11.5px] text-muted">
+          <p className="font-medium text-fg">Webhook URL</p>
+          <p className="mt-0.5 break-all font-mono text-[11px]">{webhookUrl}</p>
+          <p className="mt-1">Add it in Paystack → Settings → API Keys &amp; Webhooks and enable the <span className="font-mono">charge.success</span> event. Currency: GH₵.</p>
+        </div>
+        <div className="flex items-end justify-end gap-2 sm:col-span-2">
+          <Button type="submit" variant="primary" loading={busy === 'save'} disabled={!editable || (!form.publicKey.trim() && !form.secretKey.trim())}>
+            Save
+          </Button>
+          {view?.source === 'saved' && canManage && (
+            <Button type="button" variant="ghost" loading={busy === 'remove'} onClick={() => void remove()}>
+              <Trash2 />
+              Remove keys
+            </Button>
+          )}
+        </div>
+      </form>
+      {error && (
+        <p role="alert" className="mt-2 text-[12.5px] text-danger">
+          {error}
+        </p>
+      )}
+      {fromEnvironment && (
+        <p className="mt-2 text-[11.5px] text-faint">PAYSTACK_SECRET_KEY comes from the server environment. Edit .env and restart the app to change it.</p>
+      )}
+      {!canManage && <p className="mt-2 text-[11.5px] text-faint">Only an owner or admin can change payment settings.</p>}
     </>
   )
 }

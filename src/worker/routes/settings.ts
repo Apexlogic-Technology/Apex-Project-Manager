@@ -4,7 +4,7 @@ import { canManageMembers } from '../access'
 import { privateJson } from '../auth'
 import type { AppContext } from '../env'
 import { sendTestEmail } from '../notify'
-import { brandingFor, clearSmtp, emailSettingsView, saveSmtp } from '../settings'
+import { brandingFor, clearPaystack, clearSmtp, emailSettingsView, paymentSettingsView, savePaystack, saveSmtp } from '../settings'
 
 // Branding and email settings. Both are workspace-wide, so only an owner or an
 // admin can change them; the logo itself is readable by client accounts so the
@@ -114,6 +114,28 @@ settings.delete('/settings/email', async (c) => {
   if (!manager(c)) return c.json({ error: 'Only an owner or admin can change email settings.' }, 403)
   await clearSmtp(c.get('db'))
   return privateJson(c, await emailSettingsView(c.get('db'), c.env))
+})
+
+settings.get('/settings/payments', async (c) => {
+  if (!manager(c)) return c.json({ error: 'Only an owner or admin can view payment settings.' }, 403)
+  return privateJson(c, await paymentSettingsView(c.get('db'), c.env))
+})
+
+settings.put('/settings/payments', async (c) => {
+  if (!manager(c)) return c.json({ error: 'Only an owner or admin can change payment settings.' }, 403)
+  const input = await c.req.json<{ publicKey?: unknown; secretKey?: unknown }>()
+  try {
+    await savePaystack(c.get('db'), c.env, input)
+  } catch (error) {
+    return c.json({ error: error instanceof Error ? error.message : 'Could not save the Paystack keys.' }, 400)
+  }
+  return privateJson(c, await paymentSettingsView(c.get('db'), c.env))
+})
+
+settings.delete('/settings/payments', async (c) => {
+  if (!manager(c)) return c.json({ error: 'Only an owner or admin can change payment settings.' }, 403)
+  await clearPaystack(c.get('db'))
+  return privateJson(c, await paymentSettingsView(c.get('db'), c.env))
 })
 
 settings.post('/settings/email/test', async (c) => {
