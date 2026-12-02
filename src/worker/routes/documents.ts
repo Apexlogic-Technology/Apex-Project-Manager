@@ -3,10 +3,11 @@ import { Hono } from 'hono'
 import { appOrigin, privateJson } from '../auth'
 import { id, mapAttachment, mapDocument, now } from '../db'
 import { DOCUMENT_SELECT } from '../db'
-import { draftContextFromRows, draftDocument } from '../drafts'
+import { draftDocument } from '../drafts'
+import { loadDraftContext } from '../project-draft'
 import { inBackground, notifyAwaitingSignoff } from '../notify'
 import { gateDocumentsFor } from '../settings'
-import type { AppContext, Database } from '../env'
+import type { AppContext } from '../env'
 import { deleteAttachments } from '../storage'
 import { DOCUMENT_STATUSES, DOC_KINDS, PROJECT_PHASES, docMeta } from '../../shared/types'
 
@@ -15,34 +16,6 @@ export const documents = new Hono<AppContext>()
 const STATUSES = new Set<string>(DOCUMENT_STATUSES.map((s) => s.key))
 const PHASES = new Set<string>(PROJECT_PHASES.map((p) => p.key))
 const KINDS = new Set<string>(DOC_KINDS.map((d) => d.key))
-
-/** Loads a project and its current records, ready for the document drafter. */
-async function draftContext(db: Database, owner: string, projectId: string) {
-  const project = await db
-    .prepare(
-      `SELECT p.*, c.name AS client_name, c.industry AS client_industry, c.primary_contact AS client_contact, c.location AS client_location
-       FROM projects p LEFT JOIN clients c ON c.id = p.client_id AND c.owner_sub = p.owner_sub
-       WHERE p.owner_sub = ? AND p.id = ?`,
-    )
-    .bind(owner, projectId)
-    .first<Record<string, unknown>>()
-  if (!project) return null
-  const [sprintRows, itemRows, riskRows] = await db.batch([
-    db
-      .prepare(`SELECT name, goal, start_date, end_date, status, capacity, completed_points FROM sprints WHERE owner_sub = ? AND project_id = ? ORDER BY start_date`)
-      .bind(owner, projectId),
-    db.prepare(`SELECT title, type, priority, points, status FROM items WHERE owner_sub = ? AND project_id = ? ORDER BY position LIMIT 200`).bind(owner, projectId),
-    db
-      .prepare(`SELECT title, kind, likelihood, impact, status, owner, mitigation FROM risks WHERE owner_sub = ? AND project_id = ? ORDER BY likelihood * impact DESC LIMIT 50`)
-      .bind(owner, projectId),
-  ])
-  return draftContextFromRows(
-    project,
-    sprintRows.results as Record<string, unknown>[],
-    itemRows.results as Record<string, unknown>[],
-    riskRows.results as Record<string, unknown>[],
-  )
-}
 
 documents.get('/', async (c) => {
   const owner = c.get('user').sub
@@ -117,7 +90,7 @@ documents.post('/', async (c) => {
   const t = now()
   // Draft from the project's own records so the document opens with real
   // content, not an empty skeleton.
-  const draft = await draftContext(db, owner, input.projectId)
+  const draft = await loadDraftContext(db, owner, input.projectId)
   if (!draft) return c.json({ error: 'Project not found.' }, 404)
   const gateKeys = await gateDocumentsFor(db)
   await db
@@ -156,7 +129,7 @@ documents.post('/:id/regenerate', async (c) => {
   if (existing.status === 'signed' || existing.status === 'approved') {
     return c.json({ error: 'Approved or signed documents are locked. Move this document back to draft first.' }, 409)
   }
-  const draft = await draftContext(db, owner, existing.project_id)
+  const draft = await loadDraftContext(db, owner, existing.project_id)
   if (!draft) return c.json({ error: 'Project not found.' }, 404)
   const gateKeys = await gateDocumentsFor(db)
   await db

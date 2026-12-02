@@ -1,8 +1,9 @@
-import { BadgeCheck, Download, FileText, Paperclip, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react'
+import { BadgeCheck, Download, FileText, Paperclip, Pencil, Plus, RefreshCw, Sparkles, Trash2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router'
 
 import { api, uploadAttachment, useApiMutation, useDocument, useMe } from '../lib/api'
+import { AiFollowUpDialog } from './ai-follow-up'
 import { cx } from '../lib/cx'
 import { fileSize, relativeTime } from '../lib/format'
 import {
@@ -123,6 +124,11 @@ export function DocumentDrawer({ id, onClose }: { id: string | null; onClose: ()
   const { data, isLoading } = useDocument(id)
   const [editing, setEditing] = useState(false)
   const [deleting, setDeleting] = useState(false)
+  const [followUpOpen, setFollowUpOpen] = useState(false)
+
+  useEffect(() => {
+    if (!id) setFollowUpOpen(false)
+  }, [id])
   const [form, setForm] = useState({ title: '', owner: '', body: '', status: 'draft' as DocumentStatus })
 
   useEffect(() => {
@@ -169,6 +175,7 @@ export function DocumentDrawer({ id, onClose }: { id: string | null; onClose: ()
   const gates = me?.gateDocuments ?? []
   const doc = data?.document
   const meta = doc ? docMeta(doc.kind) : null
+  const canExtractFollowUps = Boolean(doc && doc.body.trim().length > 40)
 
   return (
     <>
@@ -202,6 +209,17 @@ export function DocumentDrawer({ id, onClose }: { id: string | null; onClose: ()
                     }}
                   >
                     <RefreshCw />
+                  </Button>
+                )}
+                {canExtractFollowUps && (
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label="Extract follow-ups"
+                    title="Extract actions, decisions and risks"
+                    onClick={() => setFollowUpOpen(true)}
+                  >
+                    <Sparkles />
                   </Button>
                 )}
                 <Button variant="ghost" size="icon-sm" aria-label="Edit document" onClick={() => setEditing((v) => !v)}>
@@ -286,6 +304,13 @@ export function DocumentDrawer({ id, onClose }: { id: string | null; onClose: ()
         loading={remove.isPending}
         title="Delete this document?"
         description="Its attachments are removed too. This cannot be undone."
+      />
+      <AiFollowUpDialog
+        open={followUpOpen}
+        onClose={() => setFollowUpOpen(false)}
+        projectId={doc?.projectId ?? ''}
+        source={doc ? { documentId: doc.id, label: doc.title } : null}
+        aiEnabled={Boolean(me?.capabilities.ai)}
       />
     </>
   )

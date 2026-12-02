@@ -121,6 +121,18 @@ Tax is a manually entered rate per invoice and is not a jurisdictional tax
 calculation. A paid invoice has a printable receipt in both the workspace and
 the client portal.
 
+## AI document import and preparation
+
+A project can turn a PDF, text, Markdown, CSV or JSON file into a reviewed board import. Set `GEMINI_API_KEY` in the server environment and optionally `GEMINI_MODEL` (the default is a current Flash-class model). Open a project, choose **Import doc**, upload a file or pick an existing project attachment, and review the proposed backlog items and risks. Nothing is written until **Add selected** is pressed.
+
+PDF preserves tables and page layout and is the recommended format. Word documents must be saved as PDF before upload. The server sends the document to Google Gemini; the key never reaches the browser. Use a paid Gemini API project for client material and check Google's current data-use terms before sending contracts. The import is a drafting aid: review every item against the source, and never treat a generated item as a signed or approved commitment.
+
+The importer skips titles already on the project, starts every item in Backlog, and records the source page or section in the item description. Allow at least 90 seconds for `/api/ai/*` in the reverse proxy so a large PDF does not hit a gateway timeout while Gemini is still reading it.
+
+On the project Documents tab, **AI draft** completes an existing document template — charter, scope, SOW, test strategy and the rest of the catalogue — from the project record and an optional source PDF. The app's deterministic template remains the structure; Gemini fills gaps only from the supplied material. The result is editable before saving, and only a document in **Draft** can be created or replaced. Approved and signed documents stay locked.
+
+Meeting minutes and project documents with content also have **Follow-ups** actions. Gemini extracts concrete actions, risks/issues and decisions into a review dialog. Selected actions and risks use the same duplicate-safe board import; selected decisions append to the project's draft Decision Log. If the Decision Log is in review, approved or signed, the actions and risks still apply and the decisions are reported as skipped.
+
 ## Payments (Paystack, GHS)
 
 Invoices collect through Paystack in the invoice's currency (GHS or USD). Save

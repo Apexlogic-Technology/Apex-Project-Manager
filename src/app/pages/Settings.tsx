@@ -99,6 +99,7 @@ export function Settings() {
             ['File storage', me.capabilities.files, 'Self-hosted ATTACHMENTS_DIR'],
             ['Password accounts', me.capabilities.auth === 'password', 'Provisioned server-side sessions'],
             ['Email notifications', me.capabilities.email, 'Email settings below, or SMTP_HOST and SMTP_FROM'],
+            ['AI document import', me.capabilities.ai, 'Gemini API via GEMINI_API_KEY'],
           ].map(([label, ok, detail]) => (
             <li key={label as string} className="flex h-13 items-center gap-3 px-4">
               <span className="min-w-0 flex-1">

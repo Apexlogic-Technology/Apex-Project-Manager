@@ -640,11 +640,80 @@ export interface Attachment {
   createdAt: number
 }
 
+// AI document import review payloads. The server bounds every field and drops
+// duplicates before returning this to the browser.
+export type AiConfidence = 'high' | 'medium' | 'low'
+
+export interface AiImportItem {
+  type: ItemType
+  title: string
+  description: string
+  acceptance: string
+  priority: Priority
+  points: number
+  source: string
+  confidence: AiConfidence
+}
+
+export interface AiImportRisk {
+  title: string
+  kind: RiskKind
+  likelihood: number
+  impact: number
+  mitigation: string
+  source: string
+  confidence: AiConfidence
+}
+
+export interface AiImportResult {
+  summary: string
+  items: AiImportItem[]
+  risks: AiImportRisk[]
+}
+
+export interface AiImportApplyResult {
+  itemsAdded: number
+  risksAdded: number
+  duplicatesSkipped: number
+}
+
+export interface AiDecision {
+  decision: string
+  context: string
+  owner: string
+  source: string
+  confidence: AiConfidence
+}
+
+export interface AiFollowUpResult {
+  summary: string
+  items: AiImportItem[]
+  risks: AiImportRisk[]
+  decisions: AiDecision[]
+}
+
+export interface AiFollowUpApplyResult {
+  itemsAdded: number
+  risksAdded: number
+  decisionsAdded: number
+  duplicatesSkipped: number
+  decisionsSkipped: number
+  decisionIssue: string | null
+  documentId: string | null
+}
+
+export interface AiDocumentDraft {
+  body: string
+  kind: string
+  title: string
+  existing: { id: string; status: DocumentStatus } | null
+}
+
 export interface Me {
   user: { sub: string; name?: string; email?: string; picture?: string; passwordResetRequired: boolean; totpEnabled: boolean }
   workspace: { name: string; seededAt: number | null }
   membership: { role: MemberRole; clientId: string | null; clientName: string | null }
-  capabilities: { database: boolean; files: boolean; auth: 'password'; email: boolean }
+  capabilities: { database: boolean; files: boolean; auth: 'password'; email: boolean; ai: boolean }
   branding: { tagline: string | null; logoUrl: string | null }
   /** Document kinds a phase cannot close without, as an admin configured them. */
   gateDocuments: string[]

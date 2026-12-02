@@ -5,6 +5,7 @@ import { auditTrail } from './audit'
 import { authRoutes, authMode, requireUser } from './auth'
 import { requireDb } from './db'
 import type { AppContext } from './env'
+import { ai } from './routes/ai'
 import { attachments } from './routes/attachments'
 import { billing } from './routes/billing'
 import { publicBranding } from './routes/branding'
@@ -94,6 +95,7 @@ api.route('/documents', documents)
 api.route('/risks', risks)
 api.route('/meetings', meetings)
 api.route('/attachments', attachments)
+api.route('/ai', ai)
 api.route('/billing', billing)
 api.route('/services', services)
 api.route('/members', members)

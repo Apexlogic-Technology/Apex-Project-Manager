@@ -20,6 +20,7 @@ const ENTITY_LABELS: Record<string, string> = {
   settings: 'settings',
   branding: 'branding',
   billing: 'invoice',
+  ai: 'document import',
 }
 
 export function entityLabel(segment: string): string {
@@ -111,6 +112,9 @@ export const auditTrail: MiddlewareHandler<AppContext> = async (c, next) => {
   await next()
   const method = c.req.method
   if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') return
+  // AI extract and preview calls return suggestions but write nothing. Only the
+  // apply endpoints belong in the activity trail.
+  if (c.req.path.startsWith('/api/ai/') && !c.req.path.endsWith('/apply') && !c.req.path.endsWith('/document-apply')) return
   if (c.res.status >= 400) return
   const access = c.get('access')
   const identity = c.get('identity')

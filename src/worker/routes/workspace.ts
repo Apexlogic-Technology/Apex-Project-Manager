@@ -97,6 +97,7 @@ workspace.get('/me', async (c) => {
       files: Boolean(c.env.ATTACHMENTS_DIR),
       auth: 'password',
       email: await emailEnabled(c.env, db),
+      ai: Boolean(c.env.GEMINI_API_KEY),
     },
     branding: { tagline: branding.tagline, logoUrl: branding.logoUrl },
     gateDocuments: await gateDocumentsFor(db),

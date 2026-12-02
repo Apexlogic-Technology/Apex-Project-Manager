@@ -1,7 +1,10 @@
-import { ArrowLeft, CalendarClock, CheckCircle2, FileText, FolderKanban, History, MessageSquare, Pencil, Plus, ShieldAlert, Trash2, Users } from 'lucide-react'
+import { ArrowLeft, CalendarClock, CheckCircle2, FileText, FolderKanban, History, MessageSquare, Pencil, Plus, ShieldAlert, Sparkles, Trash2, Users } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 
+import { AiDocumentDialog } from '../components/ai-document'
+import { AiFollowUpDialog } from '../components/ai-follow-up'
+import { AiImportDialog } from '../components/ai-import'
 import { WorkItemBoard } from '../components/board'
 import { GitHubProject } from '../components/GitHubProject'
 import { MeetingForm, ProjectForm, RiskForm, SprintForm, WorkItemForm } from '../components/forms'
@@ -37,6 +40,9 @@ export function ProjectDetail() {
   const [editing, setEditing] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [docId, setDocId] = useState<string | null>(null)
+  const [aiImportOpen, setAiImportOpen] = useState(false)
+  const [aiDocOpen, setAiDocOpen] = useState(false)
+  const [followUpMeeting, setFollowUpMeeting] = useState<Meeting | null>(null)
   const [itemForm, setItemForm] = useState<{ status: ItemStatus; sprintId: string | null } | null>(null)
   const [editItem, setEditItem] = useState<WorkItem | null>(null)
   const [sprintForm, setSprintForm] = useState<{ sprint?: Sprint } | null>(null)
@@ -131,7 +137,11 @@ export function ProjectDetail() {
           </p>
           {project.summary && <p className="mt-2 max-w-[720px] text-[13.5px] leading-relaxed text-muted">{project.summary}</p>}
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <Button onClick={() => setAiImportOpen(true)} title="Extract board items and risks from a project PDF">
+            <Sparkles />
+            Import doc
+          </Button>
           <Button onClick={() => setEditing(true)}>
             <Pencil />
             Edit
@@ -342,6 +352,18 @@ export function ProjectDetail() {
           <PhaseChecklist projectId={project.id} documents={documents} onOpen={setDocId} />
           <div className="flex flex-col gap-3">
             <Card className="p-4">
+              <div className="flex items-center gap-2">
+                <Sparkles className="size-3.5 text-accent" />
+                <h2 className="text-[13px] font-semibold">Prepare a document</h2>
+              </div>
+              <p className="mt-1 text-[12.5px] leading-relaxed text-muted">
+                Complete an existing template from the project record and an optional source PDF. The result stays a draft until you review it.
+              </p>
+              <Button size="sm" className="mt-3" onClick={() => setAiDocOpen(true)}>
+                <Sparkles /> AI draft
+              </Button>
+            </Card>
+            <Card className="p-4">
               <h2 className="text-[13px] font-semibold">How this works</h2>
               <p className="mt-1 text-[12.5px] leading-relaxed text-muted">
                 Each phase has the documents the process calls for. Gate documents — the contract, charter, definition of done, architecture, UAT,
@@ -421,7 +443,21 @@ export function ProjectDetail() {
                   </Badge>
                   <h3 className="text-[13.5px] font-semibold">{meeting.title}</h3>
                   <span className="text-[12px] text-faint">{longDate(meeting.heldAt)}</span>
-                  <button type="button" onClick={() => setMeetingForm({ meeting })} className="ml-auto text-[12px] text-faint hover:text-fg">
+                  {meeting.notes && (
+                    <button
+                      type="button"
+                      onClick={() => setFollowUpMeeting(meeting)}
+                      className="ml-auto inline-flex items-center gap-1 text-[12px] text-accent hover:underline"
+                    >
+                      <Sparkles className="size-3.5" />
+                      Follow-ups
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setMeetingForm({ meeting })}
+                    className={cx('text-[12px] text-faint hover:text-fg', !meeting.notes && 'ml-auto')}
+                  >
                     Edit
                   </button>
                 </div>
@@ -482,6 +518,33 @@ export function ProjectDetail() {
       <RiskForm open={Boolean(riskForm)} onClose={() => setRiskForm(null)} initial={riskForm?.risk} defaults={{ projectId: project.id }} />
       <MeetingForm open={Boolean(meetingForm)} onClose={() => setMeetingForm(null)} projectId={project.id} initial={meetingForm?.meeting} />
       <DocumentDrawer id={docId} onClose={() => setDocId(null)} />
+      <AiImportDialog
+        open={aiImportOpen}
+        onClose={() => setAiImportOpen(false)}
+        projectId={project.id}
+        projectName={project.name}
+        attachments={data?.attachments ?? []}
+        aiEnabled={Boolean(me?.capabilities.ai)}
+      />
+      <AiDocumentDialog
+        open={aiDocOpen}
+        onClose={() => setAiDocOpen(false)}
+        projectId={project.id}
+        projectName={project.name}
+        attachments={data?.attachments ?? []}
+        aiEnabled={Boolean(me?.capabilities.ai)}
+        onOpenDocument={(documentId) => {
+          setDocId(documentId)
+          setTab('documents')
+        }}
+      />
+      <AiFollowUpDialog
+        open={Boolean(followUpMeeting)}
+        onClose={() => setFollowUpMeeting(null)}
+        projectId={project.id}
+        source={followUpMeeting ? { meetingId: followUpMeeting.id, label: followUpMeeting.title } : null}
+        aiEnabled={Boolean(me?.capabilities.ai)}
+      />
       <ConfirmDialog
         open={deleting}
         onClose={() => setDeleting(false)}
