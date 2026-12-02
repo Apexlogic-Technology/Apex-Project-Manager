@@ -1,9 +1,9 @@
 import { CreditCard, Image as ImageIcon, Mail, Send, Trash2, Upload } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 
-import { Badge, Button, Field, Input, Select, useToast } from './ui'
+import { Badge, Button, Checkbox, Field, Input, Select, useToast } from './ui'
 import { api, useInvalidate, useMe } from '../lib/api'
-import type { EmailSettingsView, MemberRole, PaymentSettingsView } from '../../shared/types'
+import { DOC_KINDS, PROJECT_PHASES, type EmailSettingsView, type MemberRole, type PaymentSettingsView } from '../../shared/types'
 
 // Platform branding: the name, logo and tagline people see in the app and the
 // client portal. The name is the workspace name, so it also labels exports.
@@ -139,6 +139,99 @@ export function BrandingSection({ canManage }: { canManage: boolean }) {
         )}
         {!canManage && <p className="mt-2 text-[11.5px] text-faint">Only an owner or admin can change branding.</p>}
       </div>
+    </>
+  )
+}
+
+// Phase gate documents. The delivery process asks for many documents, but an
+// admin decides which ones actually block a phase from closing. The catalogue's
+// own `gate` flags are only the starting point shown before anything is saved.
+export function GateDocumentsSection({ currentRole }: { currentRole: MemberRole }) {
+  const toast = useToast()
+  const invalidate = useInvalidate()
+  const [keys, setKeys] = useState<string[]>([])
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const canManage = currentRole === 'owner' || currentRole === 'admin'
+
+  useEffect(() => {
+    void api<{ keys: string[] }>('/gate-documents')
+      .then((result) => setKeys(result.keys))
+      .catch((caught: unknown) => setError(caught instanceof Error ? caught.message : 'Could not load the gate documents.'))
+      .finally(() => setLoading(false))
+  }, [])
+
+  function toggle(key: string) {
+    setKeys((current) => (current.includes(key) ? current.filter((entry) => entry !== key) : [...current, key]))
+  }
+
+  async function save() {
+    setSaving(true)
+    setError('')
+    try {
+      const result = await api<{ keys: string[] }>('/gate-documents', { method: 'PATCH', json: { keys } })
+      setKeys(result.keys)
+      await invalidate('me', 'overview')
+      toast('Gate documents saved')
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Could not save the gate documents.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <>
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="text-[14px] font-semibold">Phase gate documents</h2>
+        <Button size="sm" variant="primary" loading={saving} disabled={!canManage || loading} onClick={() => void save()}>
+          Save gate documents
+        </Button>
+      </div>
+      <p className="mt-1 text-[12.5px] text-muted">
+        Choose which documents a phase cannot close without. Everything else stays a living document, and clearing a kind means it no
+        longer holds a phase back or counts as awaiting sign-off.
+      </p>
+
+      <div className="mt-3 flex flex-col gap-4 rounded-card border border-line p-4">
+        {PROJECT_PHASES.map((phase) => {
+          const kinds = DOC_KINDS.filter((kind) => kind.phase === phase.key)
+          if (kinds.length === 0) return null
+          return (
+            <div key={phase.key}>
+              <p className="text-[12px] font-semibold text-muted">
+                {phase.number}. {phase.label}
+              </p>
+              <div className="mt-2 grid gap-1.5 sm:grid-cols-2">
+                {kinds.map((kind) => (
+                  <label key={kind.key} className="flex items-center gap-2 text-[12.5px] text-fg/90">
+                    <Checkbox
+                      checked={keys.includes(kind.key)}
+                      disabled={!canManage || loading}
+                      onChange={() => toggle(kind.key)}
+                    />
+                    <span className="min-w-0 truncate">{kind.label}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
+          )
+        })}
+      </div>
+
+      {loading && <p className="mt-2 text-[11.5px] text-faint">Checking the saved set…</p>}
+      {error && (
+        <p role="alert" className="mt-2 text-[12.5px] text-danger">
+          {error}
+        </p>
+      )}
+      {!canManage && <p className="mt-2 text-[11.5px] text-faint">Only an owner or admin can change the phase gates.</p>}
+      {canManage && keys.length === 0 && !loading && (
+        <p className="mt-2 text-[11.5px] text-warning">
+          No document gates a phase right now. Save this only if you really want phases to close without a signed document.
+        </p>
+      )}
     </>
   )
 }

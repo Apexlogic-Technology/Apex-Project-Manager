@@ -16,6 +16,7 @@ type TimeEntry = {
   billable: boolean
   rateCents: number
   invoiceId: string | null
+  status: 'draft' | 'submitted' | 'approved' | 'rejected'
 }
 
 const today = () => new Date().toISOString().slice(0, 10)
@@ -37,10 +38,56 @@ export function TimeInvoices() {
   const [dueDate, setDueDate] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [fixedAmount, setFixedAmount] = useState('')
+  const [fixedDescription, setFixedDescription] = useState('')
+  const projectBudget = projects.find((project) => project.id === projectId)?.budget ?? 0
+
+  const [timerRunning, setTimerRunning] = useState(false)
+  const [timerStart, setTimerStart] = useState<number | null>(null)
+  const [timerProject, setTimerProject] = useState('')
+  const [timerDescription, setTimerDescription] = useState('')
+  const [timerBillable, setTimerBillable] = useState(true)
+  const [timerRate, setTimerRate] = useState('')
+  const [timerNow, setTimerNow] = useState(Date.now())
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem('ti-timer')
+      if (raw) {
+        const saved = JSON.parse(raw) as { start: number; project: string; description: string; billable: boolean; rate: string }
+        setTimerStart(saved.start)
+        setTimerProject(saved.project)
+        setTimerDescription(saved.description)
+        setTimerBillable(saved.billable)
+        setTimerRate(saved.rate)
+        setTimerRunning(true)
+      }
+    } catch {
+      // ignore
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!timerRunning) return
+    const id = window.setInterval(() => setTimerNow(Date.now()), 1000)
+    return () => window.clearInterval(id)
+  }, [timerRunning])
+
+  useEffect(() => {
+    if (timerRunning && timerStart) {
+      localStorage.setItem('ti-timer', JSON.stringify({ start: timerStart, project: timerProject, description: timerDescription, billable: timerBillable, rate: timerRate }))
+    }
+  }, [timerRunning, timerStart, timerProject, timerDescription, timerBillable, timerRate])
 
   useEffect(() => {
     if (!projectId && projects.length) setProjectId(projects[0].id)
   }, [projectId, projects])
+
+  // Projects are billed at their agreed fixed cost, so the agreed project
+  // value is the default invoice amount.
+  useEffect(() => {
+    setFixedAmount(projectBudget ? String(projectBudget) : '')
+  }, [projectId, projectBudget])
 
   const timeQuery = useQuery({
     queryKey: ['billing-time', projectId],
@@ -90,6 +137,94 @@ export function TimeInvoices() {
     }
   }
 
+  function startTimer() {
+    const start = Date.now()
+    setTimerStart(start)
+    setTimerRunning(true)
+    setTimerNow(start)
+  }
+
+  async function stopTimer() {
+    if (!timerStart) return
+    const elapsed = Math.max(60, Math.round((Date.now() - timerStart) / 60000) * 60)
+    const minutes = Math.max(1, Math.round((Date.now() - timerStart) / 60000))
+    setBusy(true)
+    try {
+      await api('/billing/time', {
+        method: 'POST',
+        json: {
+          projectId: timerProject,
+          workDate: today(),
+          minutes,
+          description: timerDescription || 'Timed work',
+          billable: timerBillable,
+          rateCents: Math.round(Number(timerRate) * 100),
+        },
+      })
+      toast('Timer entry saved')
+      await refresh()
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Could not save timer entry.')
+    } finally {
+      setBusy(false)
+      setTimerRunning(false)
+      setTimerStart(null)
+      localStorage.removeItem('ti-timer')
+    }
+    void elapsed
+  }
+
+  async function submitEntry(entryId: string) {
+    setBusy(true)
+    try {
+      await api(`/billing/time/${entryId}/submit`, { method: 'POST' })
+      await refresh()
+      toast('Time submitted for review')
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Could not submit time.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function approveEntry(entryId: string) {
+    setBusy(true)
+    try {
+      await api(`/billing/time/${entryId}/approve`, { method: 'POST' })
+      await refresh()
+      toast('Time approved')
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Could not approve time.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function rejectEntry(entryId: string) {
+    setBusy(true)
+    try {
+      await api(`/billing/time/${entryId}/reject`, { method: 'POST' })
+      await refresh()
+      toast('Time rejected')
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Could not reject time.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function remindInvoice(invoiceId: string) {
+    setBusy(true)
+    try {
+      const result = await api<{ sent: boolean }>(`/billing/invoices/${invoiceId}/remind`, { method: 'POST' })
+      toast(result.sent ? 'Reminder sent' : 'No client email on file')
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Could not send reminder.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   async function removeEntry(entryId: string) {
     setBusy(true)
     setError('')
@@ -116,6 +251,34 @@ export function TimeInvoices() {
       })
       setSelected([])
       setDueDate('')
+      await refresh()
+      toast(`Draft ${result.invoice.invoiceNumber} created`)
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Could not create invoice.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function createFixedInvoice(event: React.FormEvent) {
+    event.preventDefault()
+    setBusy(true)
+    setError('')
+    try {
+      const taxRateBps = Math.round(Number(taxPercent) * 100)
+      const result = await api<{ invoice: Invoice }>('/billing/invoices', {
+        method: 'POST',
+        json: {
+          projectId,
+          fixedAmountCents: Math.round(Number(fixedAmount) * 100),
+          description: fixedDescription.trim() || undefined,
+          issueDate: today(),
+          dueDate: dueDate || null,
+          taxRateBps,
+        },
+      })
+      setDueDate('')
+      setFixedDescription('')
       await refresh()
       toast(`Draft ${result.invoice.invoiceNumber} created`)
     } catch (caught) {
@@ -188,7 +351,7 @@ export function TimeInvoices() {
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-[24px] font-semibold tracking-[-0.02em]">Time & invoices</h1>
-          <p className="mt-1 text-[13px] text-muted">Track hours by project and bill in Ghana cedis. Invoices collect through Paystack once it is connected in Settings. Tax is entered manually per invoice.</p>
+          <p className="mt-1 text-[13px] text-muted">Each project is billed at its agreed fixed cost in Ghana cedis. Logging hours is optional and stays internal unless you bill them. Invoices collect through Paystack once it is connected in Settings. Tax is entered manually per invoice.</p>
         </div>
       </header>
 
@@ -196,7 +359,25 @@ export function TimeInvoices() {
 
       <div className="mt-5 grid gap-4 lg:grid-cols-[360px_1fr]">
         <Card className="p-4">
-          <h2 className="text-[14px] font-semibold">Log time</h2>
+                      <h2 className="text-[14px] font-semibold">Log time</h2>
+            <div className="mt-3 rounded-control border border-line bg-bg/50 p-3">
+              <p className="text-[12.5px] font-medium">Timer</p>
+              {timerRunning ? (
+                <div className="mt-2 flex flex-wrap items-center gap-2">
+                  <span className="font-mono text-[16px] tabular-nums">{Math.floor((timerNow - (timerStart ?? timerNow)) / 60000)}:{String(Math.floor(((timerNow - (timerStart ?? timerNow)) % 60000) / 1000)).padStart(2, '0')}</span>
+                  <Select value={timerProject} onChange={(e) => setTimerProject(e.target.value)} className="w-[180px]">
+                    <option value="">Project</option>
+                    {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                  </Select>
+                  <Input className="flex-1 min-w-[160px]" placeholder="What work was done?" value={timerDescription} onChange={(e) => setTimerDescription(e.target.value)} />
+                  <Input type="number" min="0" step="0.01" className="w-[100px]" placeholder="Rate" value={timerRate} onChange={(e) => setTimerRate(e.target.value)} />
+                  <label className="flex items-center gap-1 text-[12px]"><input type="checkbox" checked={timerBillable} onChange={(e) => setTimerBillable(e.target.checked)} /> Billable</label>
+                  <Button variant="primary" disabled={busy || !timerProject || !timerDescription.trim()} onClick={() => void stopTimer()}>Stop & save</Button>
+                </div>
+              ) : (
+                <Button className="mt-2" size="sm" onClick={startTimer}>Start timer</Button>
+              )}
+            </div>
           <form onSubmit={addTime} className="mt-3 flex flex-col gap-3">
             <Field label="Project">
               <Select value={projectId} onChange={(event) => { setProjectId(event.target.value); setSelected([]) }} required>
@@ -221,6 +402,24 @@ export function TimeInvoices() {
         </Card>
 
         <div className="flex min-w-0 flex-col gap-4">
+          <Card className="p-4">
+            <h2 className="text-[14px] font-semibold">Fixed project fee</h2>
+            <p className="mt-1 text-[12px] text-muted">Bill the agreed project cost as one amount, with no hourly calculation.</p>
+            <form onSubmit={createFixedInvoice} className="mt-3 grid gap-3 sm:grid-cols-2">
+              <Field label="Fixed amount (GH₵)">
+                <Input type="number" min="0.01" step="0.01" required value={fixedAmount} onChange={(event) => setFixedAmount(event.target.value)} placeholder="e.g. 25000.00" />
+              </Field>
+              <Field label="Invoice line (optional)">
+                <Input maxLength={300} value={fixedDescription} onChange={(event) => setFixedDescription(event.target.value)} placeholder="Fixed project fee" />
+              </Field>
+              <Field label="Manual tax rate (%)"><Input type="number" min="0" max="100" step="0.01" value={taxPercent} onChange={(event) => setTaxPercent(event.target.value)} /></Field>
+              <Field label="Due date (optional)"><Input type="date" value={dueDate} onChange={(event) => setDueDate(event.target.value)} /></Field>
+              <div className="sm:col-span-2">
+                <Button type="submit" variant="primary" loading={busy} disabled={!projectId || !(Number(fixedAmount) > 0)}>Create draft invoice</Button>
+              </div>
+            </form>
+          </Card>
+
           <Card className="overflow-hidden">
             <div className="border-b border-line p-4">
               <h2 className="text-[14px] font-semibold">Unbilled time</h2>
@@ -235,10 +434,15 @@ export function TimeInvoices() {
                     )}
                     <span className="min-w-0 flex-1">
                       <span className="block text-[13px] font-medium">{entry.description}</span>
-                      <span className="block text-[11.5px] text-faint">{entry.workDate} · {entry.userName} · {(entry.minutes / 60).toFixed(2)} h · {money(entry.rateCents)}/h{entry.billable ? '' : ' · non-billable'}</span>
+                      <span className="block text-[11.5px] text-faint">{entry.workDate} · {entry.userName} · {(entry.minutes / 60).toFixed(2)} h · {money(entry.rateCents)}/h{entry.billable ? '' : ' · non-billable'} · {entry.status}</span>
                     </span>
                     {entry.billable && entry.rateCents > 0 && <span className="text-[12.5px] tabular-nums">{money(Math.round(entry.minutes * entry.rateCents / 60))}</span>}
-                    <Button size="sm" variant="ghost" disabled={busy} onClick={() => removeEntry(entry.id)}>Delete</Button>
+                    {entry.status === 'draft' || entry.status === 'rejected' ? <Button size="sm" disabled={busy} onClick={() => submitEntry(entry.id)}>Submit</Button> : null}
+                    {entry.status === 'submitted' ? <>
+                      <Button size="sm" variant="primary" disabled={busy} onClick={() => approveEntry(entry.id)}>Approve</Button>
+                      <Button size="sm" variant="danger" disabled={busy} onClick={() => rejectEntry(entry.id)}>Reject</Button>
+                    </> : null}
+                    <Button size="sm" variant="ghost" disabled={busy || entry.status === 'approved'} onClick={() => removeEntry(entry.id)}>Delete</Button>
                   </li>
                 ))}
               </ul>
@@ -276,6 +480,7 @@ export function TimeInvoices() {
               <Button size="sm" onClick={() => window.open(`/api/billing/invoices/${invoice.id}/print`, '_blank', 'noopener')}>Print</Button>
               {invoice.status === 'issued' && <Button size="sm" variant="primary" disabled={busy} onClick={() => void payLink(invoice.id)}>Pay link</Button>}
               {invoice.status === 'issued' && <Button size="sm" disabled={busy} onClick={() => void markPaid(invoice.id)}>Mark paid</Button>}
+              {invoice.status === 'issued' && <Button size="sm" disabled={busy} onClick={() => void remindInvoice(invoice.id)}>Remind</Button>}
               {invoice.status === 'draft' && <Button size="sm" variant="primary" disabled={busy} onClick={() => issueInvoice(invoice.id)}>Issue</Button>}
               {invoice.status === 'draft' && <Button size="sm" variant="danger" disabled={busy} onClick={() => deleteInvoice(invoice.id)}>Delete</Button>}
             </li>

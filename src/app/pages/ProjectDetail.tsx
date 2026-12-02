@@ -7,7 +7,7 @@ import { GitHubProject } from '../components/GitHubProject'
 import { MeetingForm, ProjectForm, RiskForm, SprintForm, WorkItemForm } from '../components/forms'
 import { AttachmentsPanel, DocumentDrawer, HealthBadge, PhaseBadge, PhaseChecklist } from '../components/records'
 import { Badge, Button, Card, ConfirmDialog, EmptyState, Menu, Select, Skeleton, useToast } from '../components/ui'
-import { api, useActivity, useApiMutation, useItems, useProject } from '../lib/api'
+import { api, useActivity, useApiMutation, useItems, useMe, useProject } from '../lib/api'
 import { cx } from '../lib/cx'
 import { longDate, moneyCompact, relativeTime, shortDate } from '../lib/format'
 import {
@@ -30,6 +30,7 @@ export function ProjectDetail() {
   const navigate = useNavigate()
   const toast = useToast()
   const { data, isLoading } = useProject(id)
+  const { data: me } = useMe()
   const { data: itemData } = useItems({ projectId: id })
   const { data: activityData } = useActivity(id)
   const [tab, setTab] = useState<Tab>('delivery')
@@ -60,6 +61,7 @@ export function ProjectDetail() {
   )
   const setPhase = useApiMutation((phase: string) => api(`/projects/${id}`, { method: 'PATCH', json: { phase } }), ['project', 'projects', 'overview'], {
     onSuccess: (_, phase) => toast(`Moved to ${phaseMeta(phase as string).label}`),
+    onError: (error) => toast(error.message, 'danger'),
   })
   const setSprintStatus = useApiMutation(
     (input: { sprintId: string; status: string }) => api(`/sprints/${input.sprintId}`, { method: 'PATCH', json: { status: input.status } }),
@@ -84,7 +86,9 @@ export function ProjectDetail() {
   }, [items, sprintFilter])
 
   const selectedSprint = sprints.find((sprint) => sprint.id === sprintFilter)
-  const gateDocs = documents.filter((doc) => doc.status === 'signed').length
+  // Only the kinds an admin marked as gates count towards this phase gate.
+  const gateKeys = me?.gateDocuments ?? []
+  const gateDocs = documents.filter((doc) => doc.status === 'signed' && gateKeys.includes(doc.kind)).length
   const openRisks = (data?.risks ?? []).filter((risk) => risk.status !== 'closed')
 
   if (isLoading || !project) {

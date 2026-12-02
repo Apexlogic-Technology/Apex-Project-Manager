@@ -12,8 +12,10 @@ asks for.
   goals, capacity and completed points.
 - **Documents** is the catalogue for all seven phases (SOW, MSA, NDA, charter,
   backlog, ADRs, DoR/DoD, UAT, runbook, status report, handover, SLA and so on).
-  Gate documents must be signed off before a phase can close; everything else is
-  a living document with a starting outline.
+  An admin chooses which documents gate a phase in Settings — the catalogue's
+  own gate flags are only the default. The chosen gate documents must be signed
+  off before a phase can close; everything else is a living document with a
+  starting outline.
 - **Risks & issues** is one register for the portfolio with likelihood × impact.
 - **Ceremonies** logs kickoff, planning, reviews, retros, status and steering
   minutes against a project.
@@ -22,7 +24,9 @@ asks for.
 - **Client portal** is the other side of the table. A client contact signs in to
   their own portal and sees only their engagements: progress, sprint dates,
   shared documents, open risks and ceremony minutes. Documents in review can be
-  signed off there, which satisfies the phase gate.
+  signed off there, which satisfies the phase gate. Clients can also upload
+  files to a project, which the delivery team can download from the project's
+  attachments.
 - **Team and access** lives in Settings. Invite admins and delivery leads who act
   on the workspace, or client contacts pinned to one client. Every sign-in email
   is matched against the member list.
@@ -135,6 +139,44 @@ open the same checkout link from Time & invoices and send it to the client, or
 mark an invoice paid for a bank transfer or cash received outside Paystack.
 Only issued invoices can be paid; an invoice cannot be edited once issued.
 
+## Renewal invoices
+
+Renewal invoices are issued from a support or renewal agreement and billable the same way as any other invoice. They are created via the `POST /api/services/:id/invoice` endpoint (or manually from the Services page) and can be paid by the client from their portal or by the delivery team from Time & invoices. A scheduled job, `POST /api/jobs/renewals`, can automatically issue renewal invoices for every active agreement whose renewal date is due within the next two weeks. When Paystack is configured the client receives a checkout link; otherwise the team can email the Paystack authorization URL. Ensure the `RENEWALS_TOKEN` variable is set in your server environment and the token header `x-renewals-token` matches on cron calls.
+
+## Dashboard and notifications
+
+Overview adds recurring revenue: the normalised monthly value of every active
+support and renewal agreement (MRR), the same value over a year (ARR), active
+agreement counts, renewals due within 30 days, and the paid-revenue trend for
+the last six months. The header bell lists documents waiting on a client
+sign-off, renewals coming up, and issued invoices past their due date. The
+client portal shows the client's own support and renewal agreements next to
+their invoices.
+
+## Reports and dunning
+
+The Reports page (`/reports`) shows profitability by project (budget, spent,
+billed, collected, cost, margin, billable hours and effective rate), billable
+versus non-billable time by person, and invoice aging buckets. An issued
+invoice can be reminded from Time & invoices; the reminder emails the client's
+contacts and records `last_reminded_at`. Marking an invoice paid, or a
+successful Paystack settlement, emails a payment receipt to the client. Time
+entries move through draft → submitted → approved/rejected; only approved (or
+draft) time is invoiced, approved time is locked, and a client-side timer can
+create an entry on stop.
+
+## Marketing and maintenance
+
+Marketing and maintenance agreements are service agreements of kind `marketing`
+or `maintenance`, shown on the Marketing & maintenance page. Each carries a
+deliverable checklist (campaign, content, maintenance, reporting) with status
+and due dates. When Paystack is configured, `POST /api/services/:id/subscribe`
+creates a Paystack plan and stores its plan/subscription codes on the
+agreement; recurring charges are settled by the Paystack webhook against the
+renewal invoice for that cycle. Clients can download their project files from
+the portal, and document sign-offs record the signing IP and user agent as
+evidence.
+
 ## Backups and email health alerts
 
 Backups include a PostgreSQL custom-format dump and the complete attachments
@@ -153,6 +195,7 @@ example:
 ```cron
 0 2 * * * cd /www/server/delivery-studio && npm run backup >> /var/log/delivery-studio-backup.log 2>&1
 */5 * * * * cd /www/server/delivery-studio && npm run monitor >> /var/log/delivery-studio-monitor.log 2>&1
+30 6 * * * curl -fsS -X POST -H "x-renewals-token: $RENEWALS_TOKEN" https://your-origin/api/jobs/renewals >> /var/log/delivery-studio-renewals.log 2>&1
 ```
 
 Set `MONITOR_ALERT_EMAIL` and configure SMTP for email alerts. The monitor

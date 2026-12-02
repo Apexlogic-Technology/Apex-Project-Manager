@@ -53,6 +53,10 @@ export interface Env {
   // Paystack secret key for invoice payments. When set it overrides the key
   // saved in Settings; the workspace bills in Ghana cedis (GHS).
   PAYSTACK_SECRET_KEY?: string
+  // Shared secret for the renewal invoice job. aaPanel cron calls
+  // POST /api/jobs/renewals with it in x-renewals-token; without it the job
+  // stops with a 503 instead of invoicing anyone.
+  RENEWALS_TOKEN?: string
 }
 
 export type Variables = {

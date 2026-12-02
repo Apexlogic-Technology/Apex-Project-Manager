@@ -1,12 +1,13 @@
-import { ArrowLeft, CalendarClock, CheckCircle2, FileText, FolderKanban, ShieldAlert } from 'lucide-react'
+import { ArrowLeft, CalendarClock, CheckCircle2, FileText, FolderKanban, LifeBuoy, ShieldAlert } from 'lucide-react'
 import { useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { Link, useParams } from 'react-router'
 
 import { DocBody, DocumentBadge } from '../components/records'
 import { Badge, Button, Card, Drawer, EmptyState, PageHeader, Skeleton, useToast } from '../components/ui'
 import { api, useApiMutation, usePortal, usePortalDocument, usePortalProject } from '../lib/api'
 import { cx } from '../lib/cx'
-import { moneyCompact, relativeTime, shortDate } from '../lib/format'
+import { moneyFromCents, moneyCompact, relativeTime, shortDate } from '../lib/format'
 import { SPRINT_STATUSES, phaseMeta, type Project, type ProjectDocument, riskScore } from '../../shared/types'
 
 function Kpi({ label, value, hint }: { label: string; value: string | number; hint?: string }) {
@@ -74,6 +75,37 @@ export function PortalHome() {
         <Kpi label="Documents signed" value={data.kpis.signedDocuments} />
         <Kpi label="Open risks" value={data.kpis.openRisks} />
       </div>
+
+      <Card className="mt-5 overflow-hidden">
+        <div className="flex items-center justify-between border-b border-line px-4 py-3">
+          <h2 className="text-[13px] font-semibold">Support & renewals</h2>
+          <Link to="/invoices" className="text-[12.5px] text-muted hover:text-fg">
+            Invoices
+          </Link>
+        </div>
+        <ul className="divide-y divide-line">
+          {data.services.map((service) => (
+            <li key={service.id} className="flex flex-wrap items-center gap-3 px-4 py-3">
+              <span className="grid size-9 shrink-0 place-items-center rounded-tile bg-surface-2 text-muted">
+                <LifeBuoy className="size-4" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[13.5px] font-medium">{service.name}</span>
+                <span className="block truncate text-[12px] text-faint">
+                  {service.kind === 'support' ? 'Support retainer' : service.kind === 'marketing' ? 'Marketing retainer' : service.kind === 'maintenance' ? 'Maintenance plan' : 'Service renewal'} · {service.cycle} ·{' '}
+                  {moneyFromCents(service.amountCents, service.currency)}
+                  {service.deliverables?.length ? ` · ${service.deliverables.filter((d) => d.status === 'done').length}/${service.deliverables.length} deliverables` : ''}
+                </span>
+              </span>
+              <span className="text-[12px] text-muted">
+                {service.nextRenewal ? `Renews ${shortDate(service.nextRenewal)}` : 'No renewal date'}
+              </span>
+              <Badge tone={service.status === 'active' ? 'success' : service.status === 'paused' ? 'warning' : 'neutral'}>{service.status}</Badge>
+            </li>
+          ))}
+          {data.services.length === 0 && <li className="px-4 py-8 text-center text-[13px] text-muted">Nothing on retainer yet.</li>}
+        </ul>
+      </Card>
 
       <div className="mt-5 grid gap-4 lg:grid-cols-[1.4fr_1fr]">
         <div className="flex flex-col gap-3">
@@ -218,7 +250,27 @@ export function PortalDocumentDrawer({ id, onClose }: { id: string | null; onClo
 export function PortalProjectPage() {
   const { id } = useParams()
   const { data, isLoading } = usePortalProject(id)
+  const toast = useToast()
+  const queryClient = useQueryClient()
   const [docId, setDocId] = useState<string | null>(null)
+  const [uploading, setUploading] = useState(false)
+
+  async function uploadFile(file: File) {
+    if (!id) return
+    setUploading(true)
+    try {
+      const form = new FormData()
+      form.append('file', file)
+      form.append('projectId', id)
+      await api('/portal/attachments', { method: 'POST', body: form })
+      await queryClient.invalidateQueries({ queryKey: ['portal-project', id] })
+      toast('File uploaded')
+    } catch (caught) {
+      toast(caught instanceof Error ? caught.message : 'Could not upload file.', 'danger')
+    } finally {
+      setUploading(false)
+    }
+  }
 
   if (isLoading || !data) {
     return (
@@ -233,6 +285,7 @@ export function PortalProjectPage() {
   const project = data.project
   const documents = data.documents ?? []
   const sprints = data.sprints ?? []
+  const attachments = data.attachments ?? []
 
   return (
     <div className="mx-auto max-w-[1080px] p-5 sm:p-8">
@@ -297,6 +350,29 @@ export function PortalProjectPage() {
 
         <div className="flex flex-col gap-4">
           <PortalDocuments documents={documents} heading="Documents" />
+          <Card className="p-4">
+            <div className="flex items-center justify-between">
+              <h2 className="flex items-center gap-1.5 text-[13px] font-semibold">
+                <FileText className="size-4 text-faint" />
+                Files
+              </h2>
+              <label className="cursor-pointer rounded-control border border-line px-2.5 py-1 text-[12px] hover:bg-surface-2">
+                {uploading ? 'Uploading…' : 'Upload file'}
+                <input type="file" className="hidden" disabled={uploading} onChange={(e) => { const f = e.target.files?.[0]; if (f) void uploadFile(f); e.target.value = '' }} />
+              </label>
+            </div>
+            <ul className="mt-2 divide-y divide-line">
+              {attachments.map((file) => (
+                <li key={file.id} className="flex items-center gap-2 py-2">
+                  <a className="min-w-0 flex-1 truncate text-[12.5px] text-accent hover:underline" href={`/api/portal/attachments/${file.id}`} target="_blank" rel="noreferrer">
+                    {file.name}
+                  </a>
+                  <span className="shrink-0 text-[11px] text-faint">{file.size ? `${Math.round(file.size / 1024)} KB` : ''}</span>
+                </li>
+              ))}
+              {attachments.length === 0 && <li className="py-3 text-[12.5px] text-muted">No files shared yet.</li>}
+            </ul>
+          </Card>
           <Card className="p-4">
             <h2 className="flex items-center gap-1.5 text-[13px] font-semibold">
               <ShieldAlert className="size-4 text-faint" />

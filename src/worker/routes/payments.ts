@@ -2,7 +2,7 @@ import { Hono } from 'hono'
 
 import { requireDb } from '../db'
 import type { AppContext } from '../env'
-import { settlePayment, validPaystackSignature } from '../payments'
+import { settlePayment, settleSubscriptionCharge, validPaystackSignature } from '../payments'
 import { storedPaystack } from '../settings'
 
 // Public Paystack webhook. It is mounted outside the authenticated API on
@@ -33,14 +33,36 @@ paymentWebhook.post('/paystack', requireDb, async (c) => {
 
   const customer = event.data.customer as { email?: string } | undefined
   const paidAt = typeof event.data.paid_at === 'string' ? Date.parse(event.data.paid_at) : NaN
-  const result = await settlePayment(db, reference, {
-    status: 'success',
-    amount: Number(event.data.amount),
-    currency: String(event.data.currency ?? ''),
-    channel: typeof event.data.channel === 'string' ? event.data.channel : null,
-    paidAt: Number.isFinite(paidAt) ? paidAt : null,
-    customerEmail: customer?.email ?? null,
-  })
+  const plan = event.data.plan as { plan_code?: string | null } | undefined
+  if (plan?.plan_code) {
+    // A plan charge has no checkout payment row; it is settled against the
+    // renewal invoice for the cycle Paystack just charged.
+    const result = await settleSubscriptionCharge(c.env, db, {
+      status: 'success',
+      reference,
+      amount: Number(event.data.amount),
+      currency: String(event.data.currency ?? ''),
+      channel: typeof event.data.channel === 'string' ? event.data.channel : null,
+      paid_at: Number.isFinite(paidAt) ? new Date(paidAt).toISOString() : null,
+      customer: customer ?? null,
+      plan: { plan_code: plan.plan_code },
+    })
+    if (!result.settled && result.reason === 'unknown_plan') return c.json({ error: 'Unknown plan.' }, 404)
+    return c.json({ ok: true })
+  }
+  const result = await settlePayment(
+    db,
+    reference,
+    {
+      status: 'success',
+      amount: Number(event.data.amount),
+      currency: String(event.data.currency ?? ''),
+      channel: typeof event.data.channel === 'string' ? event.data.channel : null,
+      paidAt: Number.isFinite(paidAt) ? paidAt : null,
+      customerEmail: customer?.email ?? null,
+    },
+    c.env,
+  )
   if (!result.settled && result.reason === 'unknown_reference') return c.json({ error: 'Unknown reference.' }, 404)
   return c.json({ ok: true })
 })

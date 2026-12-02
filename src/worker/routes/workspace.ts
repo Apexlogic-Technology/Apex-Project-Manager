@@ -5,10 +5,11 @@ import { privateJson } from '../auth'
 import { PROJECT_SELECT, RISK_SELECT, mapDocument, mapProject, mapRisk, now } from '../db'
 import type { AppContext, Database, Identity } from '../env'
 import { emailEnabled } from '../notify'
+import { addDays, monthlyCents } from '../recurrence'
 import { unreadThreads } from './messages'
-import { brandingFor } from '../settings'
+import { brandingFor, gateDocumentsFor, saveGateDocuments } from '../settings'
 import { clearWorkspace, seedWorkspace } from '../seed'
-import { GATE_DOCUMENTS, PROJECT_PHASES, type ActivityEntry, type Me, type Overview } from '../../shared/types'
+import { PROJECT_PHASES, type ActivityEntry, type Me, type NotificationItem, type Overview } from '../../shared/types'
 
 export const workspace = new Hono<AppContext>()
 
@@ -98,6 +99,7 @@ workspace.get('/me', async (c) => {
       email: await emailEnabled(c.env, db),
     },
     branding: { tagline: branding.tagline, logoUrl: branding.logoUrl },
+    gateDocuments: await gateDocumentsFor(db),
     unreadMessages: access.role === 'client' ? 0 : await unreadThreads(db, access.ownerSub),
   }
   return privateJson(c, body)
@@ -152,6 +154,86 @@ workspace.delete('/workspace/data', async (c) => {
   return privateJson(c, { ok: true })
 })
 
+workspace.get('/gate-documents', async (c) => {
+  return privateJson(c, { keys: await gateDocumentsFor(c.get('db')) })
+})
+
+workspace.patch('/gate-documents', async (c) => {
+  if (!canManageMembers(c.get('access'))) {
+    return c.json({ error: 'Only an owner or admin can change which documents gate a phase.' }, 403)
+  }
+  const input = await c.req.json<{ keys?: unknown }>()
+  try {
+    return privateJson(c, { keys: await saveGateDocuments(c.get('db'), input.keys) })
+  } catch (error) {
+    return c.json({ error: error instanceof Error ? error.message : 'Could not save the gate documents.' }, 400)
+  }
+})
+
+// One list for the header bell: documents waiting on a client sign-off,
+// renewals coming up, and issued invoices that are overdue.
+workspace.get('/notifications', async (c) => {
+  const db = c.get('db')
+  const owner = c.get('user').sub
+  const t = now()
+  const today = new Date(t).toISOString().slice(0, 10)
+  const gateKeys = await gateDocumentsFor(db)
+  const gateCondition = gateKeys.length ? `AND d.kind IN (${gateKeys.map(() => '?').join(', ')})` : 'AND 0 = 1'
+  const [signoffs, renewals, overdue] = await db.batch([
+    db
+      .prepare(
+        `SELECT d.id, d.title, p.name AS project_name, d.updated_at
+         FROM documents d JOIN projects p ON p.id = d.project_id AND p.owner_sub = d.owner_sub
+         WHERE d.owner_sub = ? AND d.status = 'in_review' AND p.status <> 'closed' ${gateCondition}
+         ORDER BY d.updated_at DESC LIMIT 5`,
+      )
+      .bind(owner, ...gateKeys),
+    db
+      .prepare(
+        `SELECT id, name, next_renewal FROM service_agreements
+         WHERE owner_sub = ? AND status = 'active' AND next_renewal IS NOT NULL AND next_renewal <= ?
+         ORDER BY next_renewal ASC LIMIT 5`,
+      )
+      .bind(owner, addDays(today, 30)),
+    db
+      .prepare(
+        `SELECT id, invoice_number, client_name, due_date FROM invoices
+         WHERE owner_sub = ? AND status = 'issued' AND due_date IS NOT NULL AND due_date < ?
+         ORDER BY due_date ASC LIMIT 5`,
+      )
+      .bind(owner, today),
+  ])
+
+  const items: NotificationItem[] = [
+    ...(signoffs.results as { id: string; title: string; project_name: string | null; updated_at: string | number }[]).map((row) => ({
+      id: `signoff-${row.id}`,
+      kind: 'signoff' as const,
+      title: row.title,
+      detail: `${row.project_name ?? 'Project'} is waiting for a client sign-off`,
+      to: `/documents?doc=${row.id}`,
+      at: Number(row.updated_at),
+    })),
+    ...(renewals.results as { id: string; name: string; next_renewal: string }[]).map((row) => ({
+      id: `renewal-${row.id}`,
+      kind: 'renewal' as const,
+      title: row.name,
+      detail: `Renews ${row.next_renewal}`,
+      to: '/services',
+      at: new Date(`${row.next_renewal}T00:00:00.000Z`).getTime(),
+    })),
+    ...(overdue.results as { id: string; invoice_number: string; client_name: string; due_date: string }[]).map((row) => ({
+      id: `invoice-${row.id}`,
+      kind: 'invoice' as const,
+      title: `${row.invoice_number} · ${row.client_name}`,
+      detail: `Overdue since ${row.due_date}`,
+      to: '/time',
+      at: new Date(`${row.due_date}T00:00:00.000Z`).getTime(),
+    })),
+  ]
+  items.sort((a, b) => a.at - b.at)
+  return privateJson(c, { items })
+})
+
 workspace.get('/backup-settings', async (c) => {
   const setting = await c.get('db').prepare(`SELECT value FROM app_settings WHERE key = 'backup_retention_days'`).first<{ value: string }>()
   return privateJson(c, { retentionDays: Number(setting?.value ?? 30) })
@@ -179,10 +261,12 @@ workspace.get('/overview', async (c) => {
   const owner = c.get('user').sub
   const t = now()
   const today = new Date(t).toISOString().slice(0, 10)
-  const gateKeys = GATE_DOCUMENTS.map((d) => d.key)
-  const gatePlaceholders = gateKeys.map(() => '?').join(', ')
+  // Which documents gate a phase is an admin's decision, so it is read from
+  // the workspace setting instead of from the catalog's defaults.
+  const gateKeys = await gateDocumentsFor(db)
+  const gateCondition = gateKeys.length ? `AND d.kind IN (${gateKeys.map(() => '?').join(', ')})` : 'AND 0 = 1'
 
-  const [active, atRisk, budget, openItems, doneSprint, pendingSignoff, openRisks, phases, velocity, budgetByProject, attention, milestoneSprints, milestoneProjects, recentDocs, risks] =
+  const [active, atRisk, budget, openItems, doneSprint, pendingSignoff, openRisks, phases, velocity, budgetByProject, attention, milestoneSprints, milestoneProjects, recentDocs, risks, agreements, renewalsDue, paidInvoices] =
     await db.batch([
       db.prepare(`SELECT COUNT(*) AS n FROM projects WHERE owner_sub = ? AND status = 'active'`).bind(owner),
       db.prepare(`SELECT COUNT(*) AS n FROM projects WHERE owner_sub = ? AND status = 'active' AND health IN ('amber','red')`).bind(owner),
@@ -197,7 +281,7 @@ workspace.get('/overview', async (c) => {
       db
         .prepare(
           `SELECT COUNT(*) AS n FROM documents d JOIN projects p ON p.id = d.project_id AND p.owner_sub = d.owner_sub
-           WHERE d.owner_sub = ? AND d.status IN ('draft','in_review') AND p.status <> 'closed' AND d.kind IN (${gatePlaceholders})`,
+           WHERE d.owner_sub = ? AND d.status IN ('draft','in_review') AND p.status <> 'closed' ${gateCondition}`,
         )
         .bind(owner, ...gateKeys),
       db.prepare(`SELECT COUNT(*) AS n FROM risks WHERE owner_sub = ? AND status <> 'closed'`).bind(owner),
@@ -235,6 +319,20 @@ workspace.get('/overview', async (c) => {
         )
         .bind(owner),
       db.prepare(`${RISK_SELECT} WHERE r.owner_sub = ? AND r.status <> 'closed' ORDER BY (r.likelihood * r.impact) DESC LIMIT 5`).bind(owner),
+      db.prepare(`SELECT kind, amount_cents, cycle FROM service_agreements WHERE owner_sub = ? AND status = 'active'`).bind(owner),
+      db
+        .prepare(
+          `SELECT COUNT(*) AS n FROM service_agreements
+           WHERE owner_sub = ? AND status = 'active' AND next_renewal IS NOT NULL AND next_renewal <= ?`,
+        )
+        .bind(owner, addDays(today, 30)),
+      db
+        .prepare(
+          `SELECT to_char(to_timestamp((paid_at / 1000.0)::double precision), 'YYYY-MM') AS month, SUM(total_cents) AS total
+           FROM invoices WHERE owner_sub = ? AND status = 'paid' AND paid_at IS NOT NULL AND paid_at >= ?
+           GROUP BY 1 ORDER BY 1`,
+        )
+        .bind(owner, Date.UTC(new Date(t).getUTCFullYear(), new Date(t).getUTCMonth() - 5, 1)),
     ])
 
   const milestones = [
@@ -259,6 +357,19 @@ workspace.get('/overview', async (c) => {
     .slice(0, 6)
 
   const phaseRows = phases.results as { phase: string; n: number }[]
+  const agreementRows = agreements.results as { kind: string; amount_cents: string | number; cycle: string }[]
+  const mrr = agreementRows.reduce((sum, row) => sum + monthlyCents(Number(row.amount_cents), row.cycle), 0)
+  const revenueRows = paidInvoices.results as { month: string; total: string | number }[]
+  const revenue: { label: string; value: number }[] = []
+  const nowDate = new Date(t)
+  for (let offset = 5; offset >= 0; offset -= 1) {
+    const date = new Date(Date.UTC(nowDate.getUTCFullYear(), nowDate.getUTCMonth() - offset, 1))
+    const key = date.toISOString().slice(0, 7)
+    revenue.push({
+      label: date.toLocaleString('en', { month: 'short', timeZone: 'UTC' }),
+      value: Math.round(Number(revenueRows.find((row) => row.month === key)?.total ?? 0)),
+    })
+  }
   const body: Overview = {
     kpis: {
       activeProjects: Number((active.results[0] as { n: number }).n),
@@ -269,6 +380,14 @@ workspace.get('/overview', async (c) => {
       doneThisSprint: Number((doneSprint.results[0] as { p: number }).p),
       pendingSignoff: Number((pendingSignoff.results[0] as { n: number }).n),
       openRisks: Number((openRisks.results[0] as { n: number }).n),
+    },
+    recurring: {
+      mrr,
+      arr: mrr * 12,
+      activeSupport: agreementRows.filter((row) => row.kind === 'support').length,
+      activeRenewals: agreementRows.filter((row) => row.kind === 'renewal').length,
+      dueSoon: Number((renewalsDue.results[0] as { n: number }).n),
+      revenue,
     },
     phases: PROJECT_PHASES.map((phase) => ({
       phase: phase.key,

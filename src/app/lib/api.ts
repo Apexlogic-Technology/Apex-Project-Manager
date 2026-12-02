@@ -8,6 +8,7 @@ import type {
   Meeting,
   Me,
   Member,
+  NotificationItem,
   Overview,
   PortalOverview,
   PortalProject,
@@ -15,6 +16,7 @@ import type {
   ProjectDocument,
   Risk,
   SearchResults,
+  ServiceAgreement,
   Sprint,
   ThreadDetail,
   ThreadSummary,
@@ -64,7 +66,8 @@ export async function api<T>(path: string, init?: RequestInit & { json?: unknown
 
 // Queries
 
-export const useMe = () => useQuery({ queryKey: ['me'], queryFn: () => api<Me>('/me'), retry: false, staleTime: 60_000 })
+export const useMe = () =>
+  useQuery({ queryKey: ['me'], queryFn: () => api<Me>('/me'), retry: false, staleTime: 60_000, refetchInterval: 30_000 })
 export const useOverview = () => useQuery({ queryKey: ['overview'], queryFn: () => api<Overview>('/overview') })
 
 export interface ProjectFilters {
@@ -209,11 +212,12 @@ export const useThread = (id: string | null) =>
     refetchInterval: 15_000,
   })
 
-export const usePortalThreads = () =>
+export const usePortalThreads = (enabled = true) =>
   useQuery({
     queryKey: ['portal-threads'],
     queryFn: () => api<{ items: ThreadSummary[] }>('/portal/threads'),
     refetchInterval: 20_000,
+    enabled,
   })
 
 export const usePortalThread = (id: string | null) =>
@@ -247,6 +251,21 @@ export const usePortalInvoices = () =>
   useQuery({
     queryKey: ['portal-invoices'],
     queryFn: () => api<{ items: Invoice[]; payments: { configured: boolean; testMode: boolean; publicKey: string } }>('/portal/invoices'),
+  })
+
+export const useServices = (kind = '') =>
+  useQuery({
+    queryKey: ['services', kind],
+    queryFn: () => api<{ items: ServiceAgreement[] }>(`/services${kind ? `?kind=${encodeURIComponent(kind)}` : ''}`),
+    placeholderData: (previous) => previous,
+  })
+
+export const useNotifications = (enabled = true) =>
+  useQuery({
+    queryKey: ['notifications'],
+    queryFn: () => api<{ items: NotificationItem[] }>('/notifications'),
+    refetchInterval: 60_000,
+    enabled,
   })
 
 export const useSearch = (q: string) =>

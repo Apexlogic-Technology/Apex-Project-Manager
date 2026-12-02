@@ -7,6 +7,8 @@ export interface InvoiceRow {
   invoice_number: string
   project_id: string | null
   project_name: string | null
+  service_id: string | null
+  client_id: string | null
   client_name: string
   currency: string
   status: InvoiceStatus
@@ -32,6 +34,7 @@ export const invoiceView = (row: InvoiceRow) => ({
   invoiceNumber: row.invoice_number,
   projectId: row.project_id,
   projectName: row.project_name ?? '',
+  serviceId: row.service_id ?? null,
   clientName: row.client_name,
   currency: row.currency,
   status: row.status,

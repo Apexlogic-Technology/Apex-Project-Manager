@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { motion } from 'motion/react'
 import { ArrowRight, Database } from 'lucide-react'
 
@@ -15,6 +15,20 @@ export function SignIn() {
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
+  // The sign-in page shows whatever brand the workspace has saved in Settings.
+  const [brand, setBrand] = useState<{ name: string; logoUrl: string | null }>({ name: 'Delivery Studio', logoUrl: null })
+
+  useEffect(() => {
+    let active = true
+    fetch('/api/branding/public', { credentials: 'same-origin' })
+      .then((response) => (response.ok ? response.json() as Promise<{ name?: string; logoUrl?: string | null }> : null))
+      .then((body) => {
+        if (!active || !body) return
+        setBrand({ name: body.name || 'Delivery Studio', logoUrl: body.logoUrl ?? null })
+      })
+      .catch(() => {})
+    return () => { active = false }
+  }, [])
 
   async function submit(event: React.FormEvent) {
     event.preventDefault()
@@ -92,15 +106,19 @@ export function SignIn() {
     <div className="grid h-full lg:grid-cols-2">
       <div className="flex flex-col justify-between p-8 sm:p-12">
         <div className="flex items-center gap-2.5">
-          <span className="grid size-8 place-items-center rounded-[10px] bg-fg text-white">
-            <svg viewBox="0 0 24 24" className="size-4.5" fill="currentColor" aria-hidden>
-              <circle cx="9" cy="9" r="3.2" />
-              <path d="M3.5 19c.8-3.6 3.2-5.5 5.5-5.5s4.7 1.9 5.5 5.5z" />
-              <circle cx="17" cy="8" r="2.2" />
-              <path d="M14 14.5c.5-2 1.8-3 3-3s2.5 1 3 3z" />
-            </svg>
-          </span>
-          <span className="text-[15px] font-semibold tracking-tight">Your Studio</span>
+          {brand.logoUrl ? (
+            <img src={brand.logoUrl} alt="" className="h-8 w-auto max-w-[160px] object-contain" />
+          ) : (
+            <span className="grid size-8 place-items-center rounded-[10px] bg-fg text-white">
+              <svg viewBox="0 0 24 24" className="size-4.5" fill="currentColor" aria-hidden>
+                <circle cx="9" cy="9" r="3.2" />
+                <path d="M3.5 19c.8-3.6 3.2-5.5 5.5-5.5s4.7 1.9 5.5 5.5z" />
+                <circle cx="17" cy="8" r="2.2" />
+                <path d="M14 14.5c.5-2 1.8-3 3-3s2.5 1 3 3z" />
+              </svg>
+            </span>
+          )}
+          <span className="text-[15px] font-semibold tracking-tight">{brand.name}</span>
         </div>
 
         <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }} className="max-w-sm">
@@ -188,7 +206,7 @@ export function SignIn() {
           )}
         </motion.div>
 
-        <p className="text-[12.5px] text-faint">© {new Date().getFullYear()} Your Studio</p>
+        <p className="text-[12.5px] text-faint">© {new Date().getFullYear()} {brand.name}</p>
       </div>
 
       <div className="relative hidden overflow-hidden bg-bg lg:block">

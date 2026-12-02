@@ -1,11 +1,14 @@
 import {
+  BarChart3,
   Building2,
   Clock3,
   FileText,
   FolderKanban,
   LayoutGrid,
   Layers,
+  LifeBuoy,
   LogOut,
+  Megaphone,
   Menu as MenuIcon,
   MessagesSquare,
   Receipt,
@@ -14,14 +17,18 @@ import {
   Settings as SettingsIcon,
   ShieldAlert,
   Sparkles,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router'
 
-import { signOut, useMe } from '../lib/api'
+import { signOut, useMe, usePortalThreads } from '../lib/api'
 import { cx } from '../lib/cx'
+import { playNotificationSound, setSoundEnabled, soundEnabled } from '../lib/sound'
 import { CommandPalette } from './CommandPalette'
+import { NotificationBell } from './notification-bell'
 import { Avatar } from './ui'
 
 const teamLinks = [
@@ -33,6 +40,9 @@ const teamLinks = [
   { to: '/clients', label: 'Clients', icon: Building2 },
   { to: '/messages', label: 'Messages', icon: MessagesSquare },
   { to: '/time', label: 'Time & invoices', icon: Clock3 },
+  { to: '/services', label: 'Support & renewals', icon: LifeBuoy },
+  { to: '/marketing', label: 'Marketing & maintenance', icon: Megaphone },
+  { to: '/reports', label: 'Reports', icon: BarChart3 },
 ]
 
 const clientLinks = [
@@ -65,6 +75,28 @@ export function Shell() {
   const links = isClient ? clientLinks : teamLinks
   const title = me?.workspace.name ?? 'Your Studio'
   const logoUrl = me?.branding?.logoUrl ?? null
+
+  // Chime once per newly unread conversation. Internal accounts count unread
+  // threads in /me; client accounts count them from their portal conversations.
+  const portalThreads = usePortalThreads(isClient)
+  const unread = isClient
+    ? (portalThreads.data?.items ?? []).reduce((sum, thread) => sum + thread.unread, 0)
+    : me?.unreadMessages ?? 0
+  const [soundOn, setSoundOn] = useState(soundEnabled)
+  const heardUnread = useRef<number | null>(null)
+
+  useEffect(() => {
+    if (!me) return
+    if (heardUnread.current !== null && unread > heardUnread.current) playNotificationSound()
+    heardUnread.current = unread
+  }, [unread, me])
+
+  function toggleSound() {
+    const next = !soundOn
+    setSoundOn(next)
+    setSoundEnabled(next)
+    if (next) playNotificationSound()
+  }
 
   useEffect(() => {
     if (title) document.title = title
@@ -162,6 +194,16 @@ export function Shell() {
               <span className="block truncate text-[13px] font-medium">{me.user.name ?? 'Signed in'}</span>
               {me.user.email && <span className="block truncate text-[11.5px] text-faint">{me.user.email}</span>}
             </span>
+            {!isClient && <NotificationBell />}
+            <button
+              type="button"
+              aria-label={soundOn ? 'Mute notification sounds' : 'Unmute notification sounds'}
+              title={soundOn ? 'Notification sounds on' : 'Notification sounds off'}
+              onClick={toggleSound}
+              className="grid size-8 shrink-0 place-items-center rounded-tile text-muted transition-colors hover:bg-surface-2 hover:text-fg"
+            >
+              {soundOn ? <Volume2 className="size-4" /> : <VolumeX className="size-4" />}
+            </button>
             <button
               type="button"
               aria-label="Sign out"

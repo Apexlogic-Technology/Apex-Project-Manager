@@ -1,7 +1,7 @@
 import { Download, Plus, Trash2, Users } from 'lucide-react'
 import { useEffect, useState } from 'react'
 
-import { BrandingSection, ClientOnboarding, EmailSection, PaymentsSection } from '../components/settings-sections'
+import { BrandingSection, ClientOnboarding, EmailSection, GateDocumentsSection, PaymentsSection } from '../components/settings-sections'
 import { Avatar, Badge, Button, ConfirmDialog, Dialog, Field, Input, PageHeader, Select, useToast } from '../components/ui'
 import { api, useApiMutation, useClients, useMe, useMembers } from '../lib/api'
 import { MEMBER_ROLES, type Member, type MemberRole } from '../../shared/types'
@@ -83,6 +83,10 @@ export function Settings() {
       </section>
 
       <section className="mt-8">
+        <GateDocumentsSection currentRole={me.membership.role} />
+      </section>
+
+      <section className="mt-8">
         <TeamSection currentRole={me.membership.role} />
         <ClientOnboarding />
       </section>
@@ -132,7 +136,7 @@ export function Settings() {
             ['Clients', 'Who you deliver for. Projects, documents and risks roll up to a client.'],
             ['Projects', 'One engagement: phase, commercial model, budget, product owner and delivery lead.'],
             ['Delivery board', 'Every backlog item across projects, moving through Ready, In progress, Review and Done.'],
-            ['Documents', 'The lightweight paperwork each phase asks for, with gate documents signed off.'],
+            ['Documents', 'The lightweight paperwork each phase asks for. An admin chooses which of them gate a phase.'],
             ['Risks & issues', 'One register for the portfolio with likelihood, impact and mitigation.'],
           ].map(([label, detail]) => (
             <li key={label} className="flex flex-col gap-0.5 px-4 py-3 sm:flex-row sm:gap-4">

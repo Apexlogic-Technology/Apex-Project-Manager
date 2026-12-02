@@ -19,6 +19,9 @@ const PortalHome = lazy(() => import('./pages/Portal').then((module) => ({ defau
 const PortalProjectPage = lazy(() => import('./pages/Portal').then((module) => ({ default: module.PortalProjectPage })))
 const AccountSecurity = lazy(() => import('./pages/AccountSecurity').then((module) => ({ default: module.AccountSecurity })))
 const TimeInvoices = lazy(() => import('./pages/TimeInvoices').then((module) => ({ default: module.TimeInvoices })))
+const Services = lazy(() => import('./pages/Services').then((module) => ({ default: module.Services })))
+const Reports = lazy(() => import('./pages/Reports').then((module) => ({ default: module.Reports })))
+const Marketing = lazy(() => import('./pages/Marketing').then((module) => ({ default: module.Marketing })))
 const Messages = lazy(() => import('./pages/Messages').then((module) => ({ default: module.Messages })))
 const PortalMessages = lazy(() => import('./pages/PortalMessages').then((module) => ({ default: module.PortalMessages })))
 const PortalInvoices = lazy(() => import('./pages/PortalInvoices').then((module) => ({ default: module.PortalInvoices })))
@@ -78,6 +81,9 @@ function Gate() {
           <Route path="settings" element={<Settings />} />
           <Route path="security" element={<AccountSecurity />} />
           <Route path="time" element={<TimeInvoices />} />
+          <Route path="services" element={<Services />} />
+          <Route path="reports" element={<Reports />} />
+          <Route path="marketing" element={<Marketing />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Routes>

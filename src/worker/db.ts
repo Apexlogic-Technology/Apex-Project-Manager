@@ -451,6 +451,92 @@ const MIGRATIONS = [
       `CREATE INDEX IF NOT EXISTS payments_owner ON payments(owner_sub, created_at DESC)`,
     ],
   },
+  {
+    version: 8,
+    statements: [
+      // Recurring commitments that are not projects: maintenance and support
+      // retainers, and service renewals such as domains, servers and hosting.
+      // Amounts are in minor units and each row keeps its own billing cycle and
+      // next renewal date so the register can warn before one lapses.
+      `CREATE TABLE IF NOT EXISTS service_agreements (
+        id TEXT PRIMARY KEY,
+        owner_sub TEXT NOT NULL,
+        client_id TEXT,
+        kind TEXT NOT NULL DEFAULT 'support' CHECK (kind IN ('support','renewal')),
+        name TEXT NOT NULL,
+        provider TEXT,
+        amount_cents BIGINT NOT NULL DEFAULT 0 CHECK (amount_cents >= 0),
+        currency TEXT NOT NULL DEFAULT 'GHS',
+        cycle TEXT NOT NULL DEFAULT 'monthly' CHECK (cycle IN ('monthly','quarterly','yearly')),
+        start_date TEXT,
+        next_renewal TEXT,
+        status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active','paused','cancelled')),
+        auto_renew BOOLEAN NOT NULL DEFAULT FALSE,
+        notes TEXT,
+        created_at BIGINT NOT NULL,
+        updated_at BIGINT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS service_agreements_owner ON service_agreements(owner_sub, kind, status)`,
+      `CREATE INDEX IF NOT EXISTS service_agreements_renewal ON service_agreements(owner_sub, next_renewal)`,
+    ],
+  },
+  {
+    version: 9,
+    statements: [
+      // A renewal invoice is an ordinary invoice linked to the agreement it
+      // renews, so the client pays it through the same Paystack checkout and
+      // settlement can move the renewal date forward.
+      `ALTER TABLE invoices ADD COLUMN IF NOT EXISTS service_id TEXT`,
+      `CREATE INDEX IF NOT EXISTS invoices_service ON invoices(owner_sub, service_id)`,
+    ],
+  },
+  {
+    version: 10,
+    statements: [
+      // Marketing retainers and maintenance plans are services delivered on
+      // their own, apart from projects, and a marketing retainer can carry its
+      // own maintenance deliverables for the client.
+      `DO $$
+       DECLARE constraint_name record;
+       BEGIN
+         FOR constraint_name IN
+           SELECT conname FROM pg_constraint
+           WHERE conrelid = 'service_agreements'::regclass AND contype = 'c' AND pg_get_constraintdef(oid) LIKE '%kind%'
+         LOOP
+           EXECUTE format('ALTER TABLE service_agreements DROP CONSTRAINT %I', constraint_name.conname);
+         END LOOP;
+       END $$`,
+      `ALTER TABLE service_agreements ADD CONSTRAINT service_agreements_kind_check CHECK (kind IN ('support','renewal','marketing','maintenance'))`,
+      // A Paystack plan lets a saved card renew a retainer automatically.
+      `ALTER TABLE service_agreements ADD COLUMN IF NOT EXISTS plan_code TEXT`,
+      `ALTER TABLE service_agreements ADD COLUMN IF NOT EXISTS subscription_code TEXT`,
+      `CREATE UNIQUE INDEX IF NOT EXISTS service_agreements_plan ON service_agreements(plan_code) WHERE plan_code IS NOT NULL`,
+      `CREATE TABLE IF NOT EXISTS service_deliverables (
+        id TEXT PRIMARY KEY,
+        owner_sub TEXT NOT NULL REFERENCES users(sub),
+        service_id TEXT NOT NULL REFERENCES service_agreements(id) ON DELETE CASCADE,
+        category TEXT NOT NULL DEFAULT 'maintenance' CHECK (category IN ('campaign','content','maintenance','reporting')),
+        title TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'planned' CHECK (status IN ('planned','in_progress','done')),
+        due_date DATE,
+        completed_at BIGINT,
+        created_at BIGINT NOT NULL,
+        updated_at BIGINT NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS service_deliverables_service ON service_deliverables(owner_sub, service_id, status, due_date)`,
+      // Time can be submitted for approval and only approved time can be locked
+      // or invoiced by an owner. Drafts stay editable.
+      `ALTER TABLE time_entries ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','submitted','approved','rejected'))`,
+      `ALTER TABLE time_entries ADD COLUMN IF NOT EXISTS submitted_at BIGINT`,
+      `ALTER TABLE time_entries ADD COLUMN IF NOT EXISTS reviewed_at BIGINT`,
+      `CREATE INDEX IF NOT EXISTS time_entries_status ON time_entries(owner_sub, status)`,
+      // Keep who signed and from where, so a disputed sign-off has evidence.
+      `ALTER TABLE documents ADD COLUMN IF NOT EXISTS signed_off_ip TEXT`,
+      `ALTER TABLE documents ADD COLUMN IF NOT EXISTS signed_off_agent TEXT`,
+      // Dunning: the last reminder sent for an overdue invoice.
+      `ALTER TABLE invoices ADD COLUMN IF NOT EXISTS last_reminded_at BIGINT`,
+    ],
+  },
 ]
 const ready = new WeakMap<object, Promise<void>>()
 

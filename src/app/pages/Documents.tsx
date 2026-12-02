@@ -4,9 +4,9 @@ import { Link, useSearchParams } from 'react-router'
 
 import { DocumentBadge, DocumentDrawer } from '../components/records'
 import { Badge, PageHeader, Select, Skeleton } from '../components/ui'
-import { useDocuments, useProjects } from '../lib/api'
+import { useDocuments, useMe, useProjects } from '../lib/api'
 import { relativeTime } from '../lib/format'
-import { DOCUMENT_STATUSES, DOC_KINDS, PROJECT_PHASES, docMeta } from '../../shared/types'
+import { DOCUMENT_STATUSES, DOC_KINDS, PROJECT_PHASES } from '../../shared/types'
 
 export function Documents() {
   const [params, setParams] = useSearchParams()
@@ -16,6 +16,9 @@ export function Documents() {
   const [projectId, setProjectId] = useState('')
   const { data, isLoading } = useDocuments({ phase, status, projectId: projectId || undefined })
   const { data: projects } = useProjects({})
+  // Gate documents are chosen by an admin in Settings, not fixed in the catalog.
+  const { data: me } = useMe()
+  const gates = me?.gateDocuments ?? []
   const items = data?.items ?? []
 
   return (
@@ -75,7 +78,6 @@ export function Documents() {
                 </header>
                 <ul className="divide-y divide-line">
                   {phaseDocs.map((doc) => {
-                    const meta = docMeta(doc.kind)
                     return (
                       <li key={doc.id}>
                         <button
@@ -99,7 +101,7 @@ export function Documents() {
                               {doc.owner ? ` · ${doc.owner}` : ''} · updated {relativeTime(doc.updatedAt)}
                             </span>
                           </span>
-                          {meta.gate && <Badge tone="warning">Gate</Badge>}
+                          {gates.includes(doc.kind) && <Badge tone="warning">Gate</Badge>}
                           <DocumentBadge status={doc.status} />
                         </button>
                       </li>

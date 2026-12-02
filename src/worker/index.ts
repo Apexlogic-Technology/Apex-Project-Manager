@@ -7,18 +7,22 @@ import { requireDb } from './db'
 import type { AppContext } from './env'
 import { attachments } from './routes/attachments'
 import { billing } from './routes/billing'
+import { publicBranding } from './routes/branding'
 import { clients } from './routes/clients'
 import { documents } from './routes/documents'
 import { exportRoutes } from './routes/export'
 import { github } from './routes/github'
 import { items } from './routes/items'
+import { jobs } from './routes/jobs'
 import { meetings } from './routes/meetings'
 import { members } from './routes/members'
 import { messages } from './routes/messages'
 import { paymentWebhook } from './routes/payments'
 import { portal } from './routes/portal'
+import { reports } from './routes/reports'
 import { settings } from './routes/settings'
 import { projects } from './routes/projects'
+import { services } from './routes/services'
 import { risks } from './routes/risks'
 import { sprints } from './routes/sprints'
 import { workspace } from './routes/workspace'
@@ -56,6 +60,13 @@ app.route('/api/auth', authRoutes)
 // Paystack calls this server-to-server; the signature check is its auth.
 app.route('/api/payments', paymentWebhook)
 
+// Token-protected cron work, called outside a browser session.
+app.route('/api/jobs', jobs)
+
+// The sign-in page shows the workspace name and logo before any sign-in, so
+// this one read is public (the logo only, never the tagline or settings).
+app.route('/api', publicBranding)
+
 const api = new Hono<AppContext>()
 // Order matters: the database must be ready before access resolution, and the
 // client guard must run before any internal route.
@@ -84,10 +95,12 @@ api.route('/risks', risks)
 api.route('/meetings', meetings)
 api.route('/attachments', attachments)
 api.route('/billing', billing)
+api.route('/services', services)
 api.route('/members', members)
 api.route('/', messages)
 api.route('/portal', portal)
 api.route('/export', exportRoutes)
+api.route('/reports', reports)
 api.route('/github', github)
 app.route('/api', api)
 

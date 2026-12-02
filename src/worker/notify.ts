@@ -155,6 +155,45 @@ export async function notifySigned(
   })
 }
 
+/** Tells a client that a support or renewal invoice is ready, with a pay link. */
+export async function notifyRenewalInvoice(
+  env: Env,
+  db: Database,
+  ownerSub: string,
+  invoice: {
+    id: string
+    invoiceNumber: string
+    serviceName: string
+    clientId: string | null
+    email: string | null
+    totalCents: number
+    currency: string
+    nextRenewal: string | null
+  },
+  payUrl: string | null,
+  origin: string | null,
+): Promise<void> {
+  const to = invoice.clientId ? await clientContacts(db, ownerSub, invoice.clientId) : []
+  if (!to.length && invoice.email) to.push(invoice.email)
+  if (!to.length) return
+  const total = new Intl.NumberFormat('en-GH', { style: 'currency', currency: invoice.currency }).format(invoice.totalCents / 100)
+  await sendEmail(env, db, {
+    to,
+    subject: `Renewal invoice ${invoice.invoiceNumber} · ${invoice.serviceName}`,
+    text: [
+      `${invoice.serviceName} is due for renewal${invoice.nextRenewal ? ` on ${invoice.nextRenewal}` : ''}.`,
+      `Invoice ${invoice.invoiceNumber} for ${total} is ready.`,
+      payUrl
+        ? `Pay securely with Paystack: ${payUrl}`
+        : origin
+          ? `Open your invoices in the portal: ${origin}/invoices`
+          : 'Open your client portal to see the invoice.',
+      '',
+      'You are receiving this because you are listed as a contact on this engagement.',
+    ].join('\n'),
+  })
+}
+
 /** Tells someone they have been added to a workspace. */
 export async function notifyInvite(
   env: Env,
@@ -208,4 +247,89 @@ export async function notifyThreadMessage(
       origin ? `Open the ${label}: ${origin}/messages` : `Open the ${label} in the app.`,
     ].join('\n'),
   })
+}
+
+const dateText = (value: number | null | undefined): string =>
+  value ? new Date(value).toISOString().slice(0, 10) : 'today'
+
+const cycleWord = (cycle: string): string =>
+  cycle === 'yearly' ? 'year' : cycle === 'quarterly' ? 'quarter' : 'month'
+
+/** Reminds a client that an issued invoice is still outstanding. */
+export async function notifyInvoiceReminder(
+  env: Env,
+  db: Database,
+  ownerSub: string,
+  invoice: {
+    invoiceNumber: string
+    clientId: string | null
+    totalCents: number
+    currency: string
+    dueDate: string | null
+  },
+  origin: string | null,
+): Promise<boolean> {
+  if (!invoice.clientId) return false
+  if (!(await emailSettings(env, db))) return false
+  const to = await clientContacts(db, ownerSub, invoice.clientId)
+  if (!to.length) return false
+  const total = new Intl.NumberFormat('en-GH', { style: 'currency', currency: invoice.currency }).format(invoice.totalCents / 100)
+  await sendEmail(env, db, {
+    to,
+    subject: `Reminder: invoice ${invoice.invoiceNumber} is still outstanding`,
+    text: [
+      `Invoice ${invoice.invoiceNumber} for ${total}${invoice.dueDate ? ` was due on ${invoice.dueDate}` : ''} and is still outstanding.`,
+      origin ? `Review and pay it in your portal: ${origin}/invoices` : 'Open your client portal to review and pay it.',
+      'If you have already paid, thank you — no action is needed.',
+    ].join('\n'),
+  })
+  return true
+}
+
+/** Emails a client a receipt once their invoice has been paid in full. */
+export async function notifyPaymentReceipt(
+  env: Env,
+  db: Database,
+  invoice: {
+    invoiceNumber: string
+    clientName: string | null
+    totalCents: number
+    currency: string
+    paidAt: number
+  },
+  to: string,
+): Promise<void> {
+  const total = new Intl.NumberFormat('en-GH', { style: 'currency', currency: invoice.currency }).format(invoice.totalCents / 100)
+  await sendEmail(env, db, {
+    to: [to],
+    subject: `Receipt for invoice ${invoice.invoiceNumber}`,
+    text: [
+      `Thank you${invoice.clientName ? `, ${invoice.clientName}` : ''} — invoice ${invoice.invoiceNumber} has been paid in full.`,
+      `Amount received: ${total} on ${dateText(invoice.paidAt)}.`,
+      'This is your receipt; no further action is needed.',
+    ].join('\n'),
+  })
+}
+
+/** Invites a client to authorise a Paystack plan for automatic renewals. */
+export async function notifySubscriptionInvite(
+  env: Env,
+  db: Database,
+  service: { name: string; amountCents: number; currency: string; cycle: string },
+  email: string,
+  authorizationUrl: string,
+): Promise<boolean> {
+  if (!(await emailSettings(env, db))) return false
+  const total = new Intl.NumberFormat('en-GH', { style: 'currency', currency: service.currency }).format(service.amountCents / 100)
+  const word = cycleWord(service.cycle)
+  await sendEmail(env, db, {
+    to: [email],
+    subject: `Set up automatic renewals for ${service.name}`,
+    text: [
+      `${service.name} renews every ${word}. Authorise Paystack once and each renewal is charged to the same card automatically.`,
+      `Amount: ${total} per ${word}.`,
+      `Set it up here: ${authorizationUrl}`,
+    ].join('\n'),
+  })
+  return true
 }

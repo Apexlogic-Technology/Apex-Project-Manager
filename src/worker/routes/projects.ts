@@ -17,7 +17,8 @@ import {
 } from '../db'
 import type { AppContext } from '../env'
 import { deleteAttachments } from '../storage'
-import { PROJECT_PHASES, PROJECT_STATUSES, COMMERCIAL_MODELS } from '../../shared/types'
+import { PROJECT_PHASES, PROJECT_STATUSES, COMMERCIAL_MODELS, DOC_KINDS } from '../../shared/types'
+import { gateDocumentsFor } from '../settings'
 
 export const projects = new Hono<AppContext>()
 
@@ -27,6 +28,19 @@ const MODELS = new Set<string>(COMMERCIAL_MODELS.map((m) => m.key))
 const HEALTH = new Set(['green', 'amber', 'red'])
 
 const cleanDate = (value: unknown) => (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : null)
+
+const PHASE_INDEX = new Map(PROJECT_PHASES.map((phase, index) => [phase.key, index] as const))
+
+// The documents an admin marked as gates for every phase a move forward
+// would close. Moving backward or staying put never asks for sign-off.
+function gateKindsBetween(from: string, to: string): { key: string; label: string }[] {
+  const start = PHASE_INDEX.get(from as never) ?? 0
+  const end = PHASE_INDEX.get(to as never) ?? 0
+  if (end <= start) return []
+  return PROJECT_PHASES.slice(start, end).flatMap((phase) =>
+    DOC_KINDS.filter((kind) => kind.phase === phase.key).map((kind) => ({ key: kind.key, label: kind.label })),
+  )
+}
 
 projects.get('/', async (c) => {
   const owner = c.get('user').sub
@@ -151,6 +165,30 @@ projects.patch('/:id', async (c) => {
   if (!existing) return c.json({ error: 'Not found.' }, 404)
   const name = (input.name ?? (existing.name as string)).trim().slice(0, 120)
   if (!name) return c.json({ error: 'Name is required.' }, 400)
+  const targetPhase = input.phase && PHASES.has(input.phase) ? input.phase : (existing.phase as string)
+  // A phase cannot close while a document an admin made a gate is unsigned.
+  const gateKeys = await gateDocumentsFor(db)
+  const requiredGates = gateKindsBetween(existing.phase as string, targetPhase).filter((kind) => gateKeys.includes(kind.key))
+  if (requiredGates.length) {
+    const rows = await db
+      .prepare(
+        `SELECT kind FROM documents WHERE owner_sub = ? AND project_id = ? AND status = 'signed'
+         AND kind IN (${requiredGates.map(() => '?').join(', ')})`,
+      )
+      .bind(owner, projectId, ...requiredGates.map((kind) => kind.key))
+      .all<{ kind: string }>()
+    const signed = new Set(rows.results.map((row) => row.kind))
+    const missing = requiredGates.filter((kind) => !signed.has(kind.key))
+    if (missing.length) {
+      return c.json(
+        {
+          error: `Phase gate: ${missing.map((kind) => kind.label).join(', ')} ${missing.length === 1 ? 'is' : 'are'} still unsigned. Sign off before this phase can close.`,
+          missingGates: missing.map((kind) => kind.key),
+        },
+        409,
+      )
+    }
+  }
   const pickText = (key: string, camel: keyof ProjectInput) =>
     input[camel] === undefined ? (existing[key] as string | null) : (input[camel] as string | null)?.trim() || null
   await db
@@ -163,7 +201,7 @@ projects.patch('/:id', async (c) => {
       name,
       input.code !== undefined ? input.code.trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8) || (existing.code as string) : (existing.code as string),
       input.clientId === undefined ? (existing.client_id as string | null) : input.clientId || null,
-      input.phase && PHASES.has(input.phase) ? input.phase : (existing.phase as string),
+      targetPhase,
       input.status && STATUSES.has(input.status) ? input.status : (existing.status as string),
       input.commercialModel && MODELS.has(input.commercialModel) ? input.commercialModel : (existing.commercial_model as string),
       input.health && HEALTH.has(input.health) ? input.health : (existing.health as string),

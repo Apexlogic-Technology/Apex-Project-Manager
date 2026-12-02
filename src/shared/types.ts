@@ -39,7 +39,8 @@ export const PROJECT_PHASES: PhaseMeta[] = [
 export const phaseMeta = (phase: string): PhaseMeta => PROJECT_PHASES.find((p) => p.key === phase) ?? PROJECT_PHASES[2]
 
 // Document catalog. Every document called for by the delivery process has a
-// home here; `gate` marks the ones a phase cannot close without.
+// home here. `gate` is only the starting point: an owner or admin chooses
+// which kinds a phase cannot close without in Settings.
 export interface DocKindMeta {
   key: string
   label: string
@@ -416,7 +417,9 @@ export const docMeta = (kind: string): DocKindMeta =>
   }
 
 export const documentsForPhase = (phase: ProjectPhase) => DOC_KINDS.filter((d) => d.phase === phase)
-export const GATE_DOCUMENTS = DOC_KINDS.filter((d) => d.gate)
+// What the phase gates start as. The workspace setting saved by an admin
+// replaces this list, so the app never enforces a hardcoded gate.
+export const DEFAULT_GATE_DOCUMENTS = DOC_KINDS.filter((d) => d.gate).map((d) => d.key)
 
 // Projects
 
@@ -636,7 +639,18 @@ export interface Me {
   membership: { role: MemberRole; clientId: string | null; clientName: string | null }
   capabilities: { database: boolean; files: boolean; auth: 'password'; email: boolean }
   branding: { tagline: string | null; logoUrl: string | null }
+  /** Document kinds a phase cannot close without, as an admin configured them. */
+  gateDocuments: string[]
   unreadMessages: number
+}
+
+export interface NotificationItem {
+  id: string
+  kind: 'signoff' | 'renewal' | 'invoice'
+  title: string
+  detail: string
+  to: string
+  at: number
 }
 
 export interface Overview {
@@ -649,6 +663,15 @@ export interface Overview {
     doneThisSprint: number
     pendingSignoff: number
     openRisks: number
+  }
+  recurring: {
+    /** Normalised monthly value of every active support and renewal agreement. */
+    mrr: number
+    arr: number
+    activeSupport: number
+    activeRenewals: number
+    dueSoon: number
+    revenue: { label: string; value: number }[]
   }
   phases: { phase: ProjectPhase; count: number }[]
   velocity: { label: string; value: number }[]
@@ -718,7 +741,16 @@ export interface PortalOverview {
   documents: ProjectDocument[]
   risks: Risk[]
   milestones: PortalMilestone[]
-  kpis: { activeProjects: number; awaitingSignoff: number; signedDocuments: number; openRisks: number }
+  /** The client's own support and renewal agreements, with the next renewal. */
+  services: ServiceAgreement[]
+  kpis: {
+    activeProjects: number
+    awaitingSignoff: number
+    signedDocuments: number
+    openRisks: number
+    recurringMonthly: number
+    renewalsDue: number
+  }
 }
 
 export interface PortalProject {
@@ -728,6 +760,7 @@ export interface PortalProject {
   items: WorkItem[]
   risks: Risk[]
   meetings: Meeting[]
+  attachments?: Attachment[]
 }
 
 // Conversations: client chat and the support ticket queue. A thread belongs to
@@ -812,6 +845,8 @@ export interface Invoice {
   notes: string | null
   paidAt: number | null
   paymentReference: string | null
+  /** Last reminder email sent for an overdue invoice. */
+  lastRemindedAt?: number | null
   createdAt: number
 }
 
@@ -823,4 +858,130 @@ export interface PaymentSettingsView {
   publicKey: string
   hasSecret: boolean
   testMode: boolean
+}
+
+// Support and renewals. These are not projects: a maintenance retainer or a
+// domain renewal is an ongoing commitment billed on its own cycle, so it lives
+// in the services register rather than the delivery portfolio.
+
+export type ServiceKind = 'support' | 'renewal' | 'marketing' | 'maintenance'
+export const SERVICE_KINDS: { key: ServiceKind; label: string }[] = [
+  { key: 'marketing', label: 'Marketing retainer' },
+  { key: 'maintenance', label: 'Maintenance plan' },
+  { key: 'support', label: 'Support retainer' },
+  { key: 'renewal', label: 'Service renewal' },
+]
+
+export type ServiceCycle = 'monthly' | 'quarterly' | 'yearly'
+export const SERVICE_CYCLES: { key: ServiceCycle; label: string; months: number }[] = [
+  { key: 'monthly', label: 'Monthly', months: 1 },
+  { key: 'quarterly', label: 'Quarterly', months: 3 },
+  { key: 'yearly', label: 'Yearly', months: 12 },
+]
+
+export type ServiceStatus = 'active' | 'paused' | 'cancelled'
+export const SERVICE_STATUSES: { key: ServiceStatus; label: string }[] = [
+  { key: 'active', label: 'Active' },
+  { key: 'paused', label: 'Paused' },
+  { key: 'cancelled', label: 'Cancelled' },
+]
+
+export interface ServiceAgreement {
+  id: string
+  clientId: string | null
+  clientName: string | null
+  kind: ServiceKind
+  name: string
+  provider: string | null
+  amountCents: number
+  currency: string
+  cycle: ServiceCycle
+  startDate: string | null
+  nextRenewal: string | null
+  status: ServiceStatus
+  autoRenew: boolean
+  notes: string | null
+  /** The amount normalised to a monthly figure, for the recurring-value total. */
+  monthlyCents: number
+  /** Paystack plan code once the client has been invited to auto-charge. */
+  planCode?: string | null
+  /** Paystack subscription code created when the client activates auto-charge. */
+  subscriptionCode?: string | null
+  /** The work promised under this agreement, delivered each cycle. */
+  deliverables?: ServiceDeliverable[]
+  createdAt: number
+  updatedAt: number
+}
+
+export type DeliverableCategory = 'campaign' | 'content' | 'maintenance' | 'reporting'
+export const DELIVERABLE_CATEGORIES: { key: DeliverableCategory; label: string }[] = [
+  { key: 'campaign', label: 'Campaign' },
+  { key: 'content', label: 'Content' },
+  { key: 'maintenance', label: 'Maintenance' },
+  { key: 'reporting', label: 'Reporting' },
+]
+
+export type DeliverableStatus = 'planned' | 'in_progress' | 'done'
+export const DELIVERABLE_STATUSES: { key: DeliverableStatus; label: string }[] = [
+  { key: 'planned', label: 'Planned' },
+  { key: 'in_progress', label: 'In progress' },
+  { key: 'done', label: 'Done' },
+]
+
+export interface ServiceDeliverable {
+  id: string
+  serviceId: string
+  category: DeliverableCategory
+  title: string
+  status: DeliverableStatus
+  dueDate: string | null
+  completedAt: number | null
+  createdAt: number
+  updatedAt: number
+}
+
+export type TimeEntryStatus = 'draft' | 'submitted' | 'approved' | 'rejected'
+export const TIME_ENTRY_STATUSES: { key: TimeEntryStatus; label: string }[] = [
+  { key: 'draft', label: 'Draft' },
+  { key: 'submitted', label: 'Awaiting approval' },
+  { key: 'approved', label: 'Approved' },
+  { key: 'rejected', label: 'Rejected' },
+]
+
+export interface MoneyReportProject {
+  id: string
+  name: string
+  clientName: string | null
+  budgetCents: number
+  spentCents: number
+  billedCents: number
+  collectedCents: number
+  costCents: number
+  billableMinutes: number
+  marginCents: number
+  marginPercent: number | null
+  effectiveRateCents: number | null
+}
+
+export interface MoneyReportPerson {
+  accountSub: string
+  name: string
+  billableMinutes: number
+  billableCents: number
+  nonBillableMinutes: number
+  billableShare: number | null
+}
+
+export interface MoneyReport {
+  projects: MoneyReportProject[]
+  people: MoneyReportPerson[]
+  aging: {
+    currentCents: number
+    due30Cents: number
+    due60Cents: number
+    due90Cents: number
+    olderCents: number
+    outstandingCents: number
+    overdueCount: number
+  }
 }

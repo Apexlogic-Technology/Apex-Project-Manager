@@ -61,6 +61,8 @@ export interface DraftContext {
   sprints: DraftSprint[]
   items: DraftItem[]
   risks: DraftRisk[]
+  /** The document kinds the workspace treats as phase gates. */
+  gateKeys?: string[]
 }
 
 export function draftContextFromRows(project: Row, sprints: Row[], items: Row[], risks: Row[]): DraftContext {
@@ -415,6 +417,7 @@ export function draftDocument(kind: string, ctx: DraftContext): string {
   const meta = docMeta(kind)
   const phase = phaseMeta(meta.phase)
   const { project, client } = ctx
+  const gate = ctx.gateKeys ? ctx.gateKeys.includes(meta.key) : Boolean(meta.gate)
   const heading = [project.code ? `${project.code} · ` : '', project.name].filter(Boolean).join('')
 
   const lines: string[] = [
@@ -422,7 +425,7 @@ export function draftDocument(kind: string, ctx: DraftContext): string {
     '',
     `${heading}${client ? ` — ${client.name}` : ''}`,
     '',
-    `Phase ${phase.number} · ${phase.label}${meta.gate ? ' · gate document' : ''} · status ${project.status} · prepared ${today()}`,
+    `Phase ${phase.number} · ${phase.label}${gate ? ' · gate document' : ''} · status ${project.status} · prepared ${today()}`,
     '',
     meta.hint,
     '',

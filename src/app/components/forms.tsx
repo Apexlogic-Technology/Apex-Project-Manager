@@ -11,6 +11,9 @@ import {
   PROJECT_HEALTH,
   PROJECT_PHASES,
   PROJECT_STATUSES,
+  SERVICE_CYCLES,
+  SERVICE_KINDS,
+  SERVICE_STATUSES,
   type Client,
   type CommercialModel,
   type ItemStatus,
@@ -25,6 +28,10 @@ import {
   type Risk,
   type RiskKind,
   type RiskStatus,
+  type ServiceAgreement,
+  type ServiceCycle,
+  type ServiceKind,
+  type ServiceStatus,
   type Sprint,
   type SprintStatus,
   type WorkItem,
@@ -150,16 +157,16 @@ export function ProjectForm({ open, onClose, initial }: { open: boolean; onClose
           </Field>
         </div>
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Budget">
+          <Field label="Fixed project cost (GH₵)">
             <span className="relative block">
-              <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[13.5px] text-faint">$</span>
-              <FieldInput type="number" min={0} step={1000} className="pl-7" value={form.budget} onChange={(e) => setForm({ ...form, budget: e.target.value })} />
+              <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[12px] text-faint">GH₵</span>
+              <FieldInput type="number" min={0} step="any" className="pl-7" value={form.budget} onChange={(e) => setForm({ ...form, budget: e.target.value })} />
             </span>
           </Field>
-          <Field label="Spent to date">
+          <Field label="Spent to date (GH₵)">
             <span className="relative block">
-              <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[13.5px] text-faint">$</span>
-              <FieldInput type="number" min={0} step={1000} className="pl-7" value={form.spent} onChange={(e) => setForm({ ...form, spent: e.target.value })} />
+              <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[12px] text-faint">GH₵</span>
+              <FieldInput type="number" min={0} step="any" className="pl-7" value={form.spent} onChange={(e) => setForm({ ...form, spent: e.target.value })} />
             </span>
           </Field>
         </div>
@@ -753,6 +760,147 @@ function blankMeeting(initial?: Meeting) {
     kind: initial?.kind ?? ('status' as MeetingKind),
     date: toDateInput(initial?.heldAt ?? Date.now()),
     attendees: initial?.attendees ?? '',
+    notes: initial?.notes ?? '',
+  }
+}
+
+export function ServiceForm({ open, onClose, initial }: { open: boolean; onClose: () => void; initial?: ServiceAgreement }) {
+  const toast = useToast()
+  const { data: clients } = useClients()
+  const [form, setForm] = useState(() => blankService(initial))
+  useEffect(() => {
+    if (open) setForm(blankService(initial))
+  }, [open, initial])
+
+  const save = useApiMutation(
+    (input: typeof form) => {
+      const payload = { ...input, amountCents: Math.round(Number(input.amount) * 100) || 0 }
+      return initial
+        ? api(`/services/${initial.id}`, { method: 'PATCH', json: payload })
+        : api('/services', { method: 'POST', json: payload })
+    },
+    ['services', 'overview'],
+    {
+      onSuccess: () => {
+        toast(initial ? 'Agreement updated' : 'Agreement added')
+        onClose()
+      },
+    },
+  )
+
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      title={initial ? 'Edit agreement' : 'New agreement'}
+      width={620}
+      footer={
+        <>
+          <Button onClick={onClose}>Cancel</Button>
+          <Button variant="primary" type="submit" form="service-form" loading={save.isPending}>
+            {initial ? 'Save' : 'Add agreement'}
+          </Button>
+        </>
+      }
+    >
+      <form
+        id="service-form"
+        onSubmit={(e) => {
+          e.preventDefault()
+          save.mutate(form)
+        }}
+        className="grid gap-4"
+      >
+        <div className="grid grid-cols-[1fr_1fr] gap-3">
+          <Field label="Kind">
+            <FieldSelect value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value as ServiceKind })}>
+              {SERVICE_KINDS.map((k) => (
+                <option key={k.key} value={k.key}>
+                  {k.label}
+                </option>
+              ))}
+            </FieldSelect>
+          </Field>
+          <Field label="Client">
+            <FieldSelect value={form.clientId} onChange={(e) => setForm({ ...form, clientId: e.target.value })}>
+              <option value="">Internal / none</option>
+              {clients?.items.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </FieldSelect>
+          </Field>
+        </div>
+        <Field label={form.kind === 'renewal' ? 'What is being renewed' : 'Agreement name'}>
+          <FieldInput
+            required
+            value={form.name}
+            onChange={(e) => setForm({ ...form, name: e.target.value })}
+            placeholder={form.kind === 'renewal' ? 'deliverystudio.com domain' : 'Support retainer — 20 hours a month'}
+          />
+        </Field>
+        <Field label={form.kind === 'renewal' ? 'Registrar, host or vendor' : 'Support provider'}> 
+          <FieldInput value={form.provider} onChange={(e) => setForm({ ...form, provider: e.target.value })} placeholder={form.kind === 'renewal' ? 'Namecheap, Hetzner, Cloudflare' : 'Internal team'} />
+        </Field>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Amount (GH₵)">
+            <FieldInput type="number" min={0} step="0.01" required value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} placeholder="e.g. 350.00" />
+          </Field>
+          <Field label="Billing cycle">
+            <FieldSelect value={form.cycle} onChange={(e) => setForm({ ...form, cycle: e.target.value as ServiceCycle })}>
+              {SERVICE_CYCLES.map((c) => (
+                <option key={c.key} value={c.key}>
+                  {c.label}
+                </option>
+              ))}
+            </FieldSelect>
+          </Field>
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Started">
+            <FieldInput type="date" value={form.startDate} onChange={(e) => setForm({ ...form, startDate: e.target.value })} />
+          </Field>
+          <Field label="Next renewal">
+            <FieldInput type="date" value={form.nextRenewal} onChange={(e) => setForm({ ...form, nextRenewal: e.target.value })} />
+          </Field>
+        </div>
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Status">
+            <FieldSelect value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value as ServiceStatus })}>
+              {SERVICE_STATUSES.map((s) => (
+                <option key={s.key} value={s.key}>
+                  {s.label}
+                </option>
+              ))}
+            </FieldSelect>
+          </Field>
+          <label className="flex items-end gap-2 pb-2 text-[12.5px] text-muted">
+            <input type="checkbox" checked={form.autoRenew} onChange={(e) => setForm({ ...form, autoRenew: e.target.checked })} />
+            Renews automatically
+          </label>
+        </div>
+        <Field label="Notes">
+          <FieldTextarea value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} className="min-h-[72px]" />
+        </Field>
+        {save.error && <p className="text-[13px] text-danger">{save.error.message}</p>}
+      </form>
+    </Dialog>
+  )
+}
+
+function blankService(initial?: ServiceAgreement) {
+  return {
+    kind: initial?.kind ?? ('support' as ServiceKind),
+    clientId: initial?.clientId ?? '',
+    name: initial?.name ?? '',
+    provider: initial?.provider ?? '',
+    amount: initial ? String(initial.amountCents / 100) : '',
+    cycle: initial?.cycle ?? ('monthly' as ServiceCycle),
+    startDate: initial?.startDate ?? '',
+    nextRenewal: initial?.nextRenewal ?? '',
+    status: initial?.status ?? ('active' as ServiceStatus),
+    autoRenew: initial?.autoRenew ?? false,
     notes: initial?.notes ?? '',
   }
 }

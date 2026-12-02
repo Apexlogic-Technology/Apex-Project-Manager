@@ -106,6 +106,48 @@ export function Overview() {
         </Card>
       </div>
 
+      {data && (
+        <Card className="mt-3 p-5">
+          <div className="flex items-center justify-between">
+            <h2 className="text-[14px] font-semibold">Recurring revenue</h2>
+            <Link to="/services" className="text-[12.5px] text-muted hover:text-fg">
+              Support &amp; renewals
+            </Link>
+          </div>
+          <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+            {[
+              { label: 'Monthly recurring', value: moneyCompact(data.recurring.mrr), hint: 'Normalised from every active agreement', tone: 'text-faint' },
+              { label: 'Annual recurring', value: moneyCompact(data.recurring.arr), hint: 'Twelve months of the same value', tone: 'text-faint' },
+              {
+                label: 'Active agreements',
+                value: String(data.recurring.activeSupport + data.recurring.activeRenewals),
+                hint: `${data.recurring.activeSupport} support · ${data.recurring.activeRenewals} renewals`,
+                tone: 'text-faint',
+              },
+              {
+                label: 'Renewals due soon',
+                value: String(data.recurring.dueSoon),
+                hint: 'Within the next 30 days',
+                tone: data.recurring.dueSoon ? 'text-warning' : 'text-muted',
+              },
+            ].map((item) => (
+              <div key={item.label}>
+                <p className="text-[12px] text-muted">{item.label}</p>
+                <p className="mt-0.5 text-[18px] font-semibold tabular-nums">{item.value}</p>
+                <p className={cx('mt-0.5 text-[11.5px]', item.tone)}>{item.hint}</p>
+              </div>
+            ))}
+          </div>
+          <div className="mt-4">
+            {data.recurring.revenue.some((month) => month.value > 0) ? (
+              <AreaChart data={data.recurring.revenue} format={(value) => moneyCompact(value)} suffix=" paid" />
+            ) : (
+              <p className="py-6 text-center text-[13px] text-muted">No paid invoices in the last six months</p>
+            )}
+          </div>
+        </Card>
+      )}
+
       <div className="mt-3 grid gap-3 lg:grid-cols-2">
         <Card className="p-5">
           <div className="flex items-center justify-between">

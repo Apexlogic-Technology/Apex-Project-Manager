@@ -5,6 +5,7 @@ import { id, mapAttachment, mapDocument, now } from '../db'
 import { DOCUMENT_SELECT } from '../db'
 import { draftContextFromRows, draftDocument } from '../drafts'
 import { inBackground, notifyAwaitingSignoff } from '../notify'
+import { gateDocumentsFor } from '../settings'
 import type { AppContext, Database } from '../env'
 import { deleteAttachments } from '../storage'
 import { DOCUMENT_STATUSES, DOC_KINDS, PROJECT_PHASES, docMeta } from '../../shared/types'
@@ -118,6 +119,7 @@ documents.post('/', async (c) => {
   // content, not an empty skeleton.
   const draft = await draftContext(db, owner, input.projectId)
   if (!draft) return c.json({ error: 'Project not found.' }, 404)
+  const gateKeys = await gateDocumentsFor(db)
   await db
     .prepare(
       `INSERT INTO documents (id, owner_sub, project_id, phase, kind, title, status, owner, body, signed_off_at, created_at, updated_at)
@@ -131,7 +133,7 @@ documents.post('/', async (c) => {
       meta.key,
       input.title?.trim().slice(0, 160) || meta.label,
       input.owner?.trim().slice(0, 80) || null,
-      input.body ?? draftDocument(meta.key, draft),
+      input.body ?? draftDocument(meta.key, { ...draft, gateKeys }),
       t,
       t,
     )
@@ -156,9 +158,10 @@ documents.post('/:id/regenerate', async (c) => {
   }
   const draft = await draftContext(db, owner, existing.project_id)
   if (!draft) return c.json({ error: 'Project not found.' }, 404)
+  const gateKeys = await gateDocumentsFor(db)
   await db
     .prepare(`UPDATE documents SET body = ?, updated_at = ? WHERE owner_sub = ? AND id = ?`)
-    .bind(draftDocument(existing.kind, draft), now(), owner, documentId)
+    .bind(draftDocument(existing.kind, { ...draft, gateKeys }), now(), owner, documentId)
     .run()
   const row = await db.prepare(`${DOCUMENT_SELECT} WHERE d.owner_sub = ? AND d.id = ?`).bind(owner, documentId).first()
   return privateJson(c, { document: mapDocument(row as Record<string, unknown>) })

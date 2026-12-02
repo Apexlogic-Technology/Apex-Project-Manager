@@ -1,11 +1,14 @@
 import { Hono } from 'hono'
 
+import { readFile } from 'node:fs/promises'
 import { appOrigin, privateJson } from '../auth'
 import { DOCUMENT_SELECT, ITEM_SELECT, MEETING_SELECT, PROJECT_SELECT, RISK_SELECT, SPRINT_SELECT, id, mapAttachment, mapDocument, mapItem, mapMeeting, mapProject, mapRisk, mapSprint, now } from '../db'
 import type { AppContext, Database } from '../env'
 import { INVOICE_SELECT, invoiceView, type InvoiceRow } from '../invoice'
 import { inBackground, notifySigned, notifyThreadMessage } from '../notify'
 import { PaymentError, startInvoicePayment, verifyAndSettle } from '../payments'
+import { addDays, serviceView } from '../recurrence'
+import { attachmentPath, writeAttachment } from '../storage'
 import { paymentSettingsView } from '../settings'
 import { cleanBody, cleanSubject, insertMessage, mapThread, threadDetail, THREAD_LIST } from './messages'
 import type { PortalOverview, PortalProject } from '../../shared/types'
@@ -14,6 +17,60 @@ import type { PortalOverview, PortalProject } from '../../shared/types'
 // query below is filtered by that client so a shared project id cannot expose
 // another engagement.
 export const portal = new Hono<AppContext>()
+
+const MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+
+portal.post('/attachments', async (c) => {
+  if (!c.env.ATTACHMENTS_DIR) return c.json({ error: 'storage_missing', message: 'ATTACHMENTS_DIR is not configured.' }, 503)
+  const db = c.get('db')
+  const owner = c.get('access').ownerSub
+  const clientId = c.get('access').clientId
+  if (!clientId) return c.json({ error: 'Forbidden.' }, 403)
+  const form = await c.req.formData()
+  const file = form.get('file')
+  if (!(file instanceof File)) return c.json({ error: 'Choose a file.' }, 400)
+  if (file.size > MAX_UPLOAD_BYTES) return c.json({ error: 'Files are limited to 10 MB.' }, 400)
+  const projectId = String(form.get('projectId') ?? '')
+  if (!projectId) return c.json({ error: 'Attach the file to a project.' }, 400)
+  const project = await db.prepare(`SELECT id FROM projects WHERE owner_sub = ? AND id = ? AND client_id = ?`).bind(owner, projectId, clientId).first()
+  if (!project) return c.json({ error: 'Project not found.' }, 404)
+  const attachmentId = id()
+  const key = `${owner}/${attachmentId}`
+  await writeAttachment(c.env.ATTACHMENTS_DIR, key, new Uint8Array(await file.arrayBuffer()))
+  await db
+    .prepare(`INSERT INTO attachments (id, owner_sub, key, name, size, mime, project_id, document_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    .bind(attachmentId, owner, key, file.name.slice(0, 200), file.size, file.type || 'application/octet-stream', projectId, null, now())
+    .run()
+  const row = await db.prepare(`SELECT * FROM attachments WHERE owner_sub = ? AND id = ?`).bind(owner, attachmentId).first()
+  return privateJson(c, { attachment: mapAttachment(row as Record<string, unknown>) }, 201)
+})
+
+const INLINE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'application/pdf'])
+
+portal.get('/attachments/:id', async (c) => {
+  const db = c.get('db')
+  const owner = c.get('access').ownerSub
+  const clientId = c.get('access').clientId
+  if (!clientId) return c.json({ error: 'Forbidden.' }, 403)
+  const row = await db
+    .prepare(`SELECT a.key, a.name, a.mime, a.size FROM attachments a JOIN projects p ON p.id = a.project_id AND p.owner_sub = a.owner_sub WHERE a.owner_sub = ? AND a.id = ? AND p.client_id = ?`)
+    .bind(owner, c.req.param('id'), clientId)
+    .first<{ key: string; name: string; mime: string; size: number }>()
+  if (!row) return c.json({ error: 'Attachment not found.' }, 404)
+  try {
+    const body = await readFile(attachmentPath(c.env.ATTACHMENTS_DIR, row.key))
+    const inline = c.req.query('download') === undefined && INLINE_TYPES.has(row.mime)
+    return new Response(body, {
+      headers: {
+        'Content-Type': row.mime,
+        'Content-Length': String(body.byteLength),
+        'Content-Disposition': `${inline ? 'inline' : 'attachment'}; filename="${row.name.replace(/"/g, '')}"`,
+      },
+    })
+  } catch {
+    return c.json({ error: 'Attachment not found.' }, 404)
+  }
+})
 
 const LIST_DOCUMENT_SELECT = `
   SELECT d.id, d.project_id, d.phase, d.kind, d.title, d.status, d.owner, d.signed_off_at, d.created_at, d.updated_at, '' AS body, p.name AS project_name
@@ -30,7 +87,7 @@ portal.get('/', async (c) => {
   if (!clientId) return c.json({ error: 'This account is not linked to a client yet. Ask your delivery lead to assign one.' }, 403)
 
   const today = new Date(now()).toISOString().slice(0, 10)
-  const [clientRow, projects, documents, risks, sprintMilestones, projectMilestones, counts] = await db.batch([
+  const [clientRow, projects, documents, risks, sprintMilestones, projectMilestones, serviceRows, deliverables, counts] = await db.batch([
     db.prepare(`SELECT id, name, industry, hue FROM clients WHERE owner_sub = ? AND id = ?`).bind(owner, clientId),
     db.prepare(`${PROJECT_SELECT} WHERE p.owner_sub = ? AND p.client_id = ? ORDER BY p.status = 'closed', p.updated_at DESC`).bind(owner, clientId),
     db
@@ -58,6 +115,17 @@ portal.get('/', async (c) => {
       .bind(owner, clientId, today),
     db
       .prepare(
+        `SELECT s.*, cl.name AS client_name
+         FROM service_agreements s LEFT JOIN clients cl ON cl.id = s.client_id AND cl.owner_sub = s.owner_sub
+         WHERE s.owner_sub = ? AND s.client_id = ? AND s.status <> 'cancelled'
+         ORDER BY s.next_renewal IS NULL, s.next_renewal`,
+      )
+      .bind(owner, clientId),
+    db
+      .prepare(`SELECT * FROM service_deliverables WHERE owner_sub = ? ORDER BY due_date IS NULL, due_date, created_at`)
+      .bind(owner),
+    db
+      .prepare(
         `SELECT
            (SELECT COUNT(*) FROM projects WHERE owner_sub = ? AND client_id = ? AND status = 'active') AS active_projects,
            (SELECT COUNT(*) FROM documents WHERE owner_sub = ? AND status = 'in_review' AND project_id IN (SELECT id FROM projects WHERE owner_sub = ? AND client_id = ?)) AS awaiting,
@@ -70,6 +138,30 @@ portal.get('/', async (c) => {
   const client = clientRow.results[0] as Record<string, unknown> | undefined
   if (!client) return c.json({ error: 'Client not found.' }, 404)
   const counters = (counts.results[0] ?? {}) as Record<string, number>
+  const deliverableRows = (deliverables?.results ?? []) as Record<string, unknown>[]
+  const deliverablesByService = new Map<string, any[]>()
+  for (const row of deliverableRows) {
+    const item = {
+      id: row.id as string,
+      serviceId: row.service_id as string,
+      category: row.category as string,
+      title: row.title as string,
+      status: row.status as string,
+      dueDate: (row.due_date as string | null) ?? null,
+      completedAt: row.completed_at === null || row.completed_at === undefined ? null : Number(row.completed_at),
+      createdAt: Number(row.created_at),
+      updatedAt: Number(row.updated_at),
+    }
+    const list = deliverablesByService.get(item.serviceId) ?? []
+    list.push(item)
+    deliverablesByService.set(item.serviceId, list)
+  }
+  const services = (serviceRows.results as Record<string, unknown>[]).map((row) => ({
+    ...serviceView(row),
+    deliverables: deliverablesByService.get(row.id as string) ?? [],
+  }))
+  const recurringMonthly = services.reduce((sum, service) => sum + service.monthlyCents, 0)
+  const renewalsDue = services.filter((service) => service.nextRenewal !== null && service.nextRenewal <= addDays(today, 30)).length
 
   const milestones = [
     ...(sprintMilestones.results as { id: string; name: string; end_date: string; status: string; project_id: string; project_name: string }[]).map((r) => ({
@@ -103,11 +195,14 @@ portal.get('/', async (c) => {
     documents: (documents.results as Record<string, unknown>[]).map(mapDocument),
     risks: (risks.results as Record<string, unknown>[]).map(mapRisk),
     milestones,
+    services,
     kpis: {
       activeProjects: Number(counters.active_projects ?? 0),
       awaitingSignoff: Number(counters.awaiting ?? 0),
       signedDocuments: Number(counters.signed ?? 0),
       openRisks: Number(counters.open_risks ?? 0),
+      recurringMonthly,
+      renewalsDue,
     },
   }
   return privateJson(c, body)
@@ -190,7 +285,9 @@ portal.post('/documents/:id/sign', async (c) => {
   if (existing.status === 'signed') return c.json({ error: 'Already signed off.' }, 409)
   if (existing.status !== 'in_review') return c.json({ error: 'This document is not awaiting your sign-off yet.' }, 409)
 
-  await db.prepare(`UPDATE documents SET status = 'signed', signed_off_at = ?, updated_at = ? WHERE owner_sub = ? AND id = ?`).bind(now(), now(), owner, documentId).run()
+  const ip = (c.req.header('x-forwarded-for') ?? '').split(',')[0]?.trim() || c.req.header('cf-connecting-ip') || null
+  const agent = c.req.header('user-agent')?.slice(0, 200) || null
+  await db.prepare(`UPDATE documents SET status = 'signed', signed_off_at = ?, signed_off_ip = ?, signed_off_agent = ?, updated_at = ? WHERE owner_sub = ? AND id = ?`).bind(now(), ip, agent, now(), owner, documentId).run()
   const row = await db.prepare(`${DOCUMENT_SELECT} WHERE d.owner_sub = ? AND d.id = ?`).bind(owner, documentId).first()
   inBackground(c, notifySigned(c.env, db, owner, documentId, c.get('identity').email ?? null, appOrigin(c.env, c.req.raw)))
   return privateJson(c, { document: mapDocument(row as Record<string, unknown>) })

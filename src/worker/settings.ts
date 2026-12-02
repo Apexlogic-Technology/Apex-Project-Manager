@@ -2,7 +2,7 @@ import { createCipheriv, createDecipheriv, createHmac, randomBytes } from 'node:
 
 import type { Database, Env } from './env'
 import type { SmtpConfig } from './smtp'
-import { INVOICE_CURRENCY, type EmailSettingsView, type PaymentSettingsView } from '../shared/types'
+import { DEFAULT_GATE_DOCUMENTS, DOC_KINDS, INVOICE_CURRENCY, type EmailSettingsView, type PaymentSettingsView } from '../shared/types'
 
 // Workspace-level settings that an owner can change without editing .env:
 // the logo and tagline, and the SMTP relay used for notifications. The SMTP
@@ -146,6 +146,36 @@ export async function saveSmtp(db: Database, env: Env, input: SmtpInput): Promis
 
 export async function clearSmtp(db: Database): Promise<void> {
   await db.prepare(`DELETE FROM app_settings WHERE key IN (${EMAIL_KEYS.map(() => '?').join(', ')})`).bind(...EMAIL_KEYS).run()
+}
+
+// Phase gates. Admins choose which document kinds a phase cannot close
+// without; DEFAULT_GATE_DOCUMENTS is only the starting point, used until a
+// workspace saves its own set.
+
+const GATE_SETTINGS_KEY = 'gate_documents'
+
+export async function gateDocumentsFor(db: Database): Promise<string[]> {
+  const row = await db.prepare(`SELECT value FROM app_settings WHERE key = ?`).bind(GATE_SETTINGS_KEY).first<{ value: string }>()
+  if (!row) return DEFAULT_GATE_DOCUMENTS
+  try {
+    const parsed: unknown = JSON.parse(row.value)
+    if (!Array.isArray(parsed)) return DEFAULT_GATE_DOCUMENTS
+    const known = new Set(DOC_KINDS.map((kind) => kind.key))
+    return parsed.filter((key): key is string => typeof key === 'string' && known.has(key))
+  } catch {
+    return DEFAULT_GATE_DOCUMENTS
+  }
+}
+
+export async function saveGateDocuments(db: Database, keys: unknown): Promise<string[]> {
+  if (!Array.isArray(keys)) throw new Error('Send the list of document kinds to gate.')
+  const known = new Set(DOC_KINDS.map((kind) => kind.key))
+  if (!keys.every((key) => typeof key === 'string' && known.has(key))) {
+    throw new Error('One of those document kinds is not in the catalogue.')
+  }
+  const unique = [...new Set(keys as string[])]
+  await writeSetting(db, GATE_SETTINGS_KEY, JSON.stringify(unique), Date.now())
+  return unique
 }
 
 // Branding

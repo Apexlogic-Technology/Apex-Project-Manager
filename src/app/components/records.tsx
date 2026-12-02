@@ -165,6 +165,8 @@ export function DocumentDrawer({ id, onClose }: { id: string | null; onClose: ()
     },
   })
 
+  const { data: me } = useMe()
+  const gates = me?.gateDocuments ?? []
   const doc = data?.document
   const meta = doc ? docMeta(doc.kind) : null
 
@@ -219,7 +221,7 @@ export function DocumentDrawer({ id, onClose }: { id: string | null; onClose: ()
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-[19px] font-semibold tracking-tight">{doc.title}</h2>
-                {meta.gate && <Badge tone="warning">Phase gate</Badge>}
+                {doc && gates.includes(doc.kind) && <Badge tone="warning">Phase gate</Badge>}
               </div>
               <p className="mt-1 text-[12.5px] text-muted">
                 {phaseMeta(doc.phase).label} · {meta.label}
@@ -300,6 +302,10 @@ export function PhaseChecklist({
   onOpen: (id: string) => void
 }) {
   const toast = useToast()
+  // The admin chooses which documents are gates; the catalog's `gate` flag is
+  // only the default used until a workspace saves its own set.
+  const { data: me } = useMe()
+  const gates = me?.gateDocuments ?? []
   const create = useApiMutation(
     (input: { projectId: string; kind: string }) => api<{ document: ProjectDocument }>('/documents', { method: 'POST', json: input }),
     ['project', 'documents', 'overview'],
@@ -316,7 +322,7 @@ export function PhaseChecklist({
       {PROJECT_PHASES.map((phase) => {
         const kinds = documentsForPhase(phase.key)
         const existing = documents.filter((doc) => doc.phase === phase.key)
-        const missingGates = kinds.filter((kind) => kind.gate && !existing.some((doc) => doc.kind === kind.key))
+        const missingGates = kinds.filter((kind) => gates.includes(kind.key) && !existing.some((doc) => doc.kind === kind.key))
         return (
           <section key={phase.key} className="rounded-card border border-line">
             <header className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-3">
@@ -340,7 +346,7 @@ export function PhaseChecklist({
                       className={cx('min-w-0 flex-1 truncate text-left text-[13px]', doc ? 'hover:underline' : 'text-faint')}
                     >
                       {kind.label}
-                      {kind.gate && <span className="ml-1.5 text-[11px] font-medium text-warning">gate</span>}
+                      {gates.includes(kind.key) && <span className="ml-1.5 text-[11px] font-medium text-warning">gate</span>}
                     </button>
                     {doc ? (
                       <DocumentBadge status={doc.status} />
