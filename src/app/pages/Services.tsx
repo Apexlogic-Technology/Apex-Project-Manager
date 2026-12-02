@@ -122,7 +122,7 @@ export function Services() {
                   {SERVICE_KINDS.find((option) => option.key === service.kind)?.label}
                   {service.clientName ? ` · ${service.clientName}` : ''}
                   {service.provider ? ` · ${service.provider}` : ''}
-                  {` · ${moneyFromCents(service.amountCents)} ${cycleLabel(service.cycle)}`}
+                  {` · ${moneyFromCents(service.amountCents, service.currency)} ${cycleLabel(service.cycle)}`}
                   {service.autoRenew ? ' · auto-renews' : ''}
                 </p>
                 {service.notes && <p className="mt-0.5 line-clamp-1 text-[11.5px] text-faint">{service.notes}</p>}
@@ -149,7 +149,7 @@ export function Services() {
                   size="sm"
                   disabled={invoice.isPending}
                   onClick={() => {
-                    if (!window.confirm(`Create a renewal invoice for ${service.name} for ${moneyFromCents(service.amountCents)}?`)) return
+                    if (!window.confirm(`Create a renewal invoice for ${service.name} for ${moneyFromCents(service.amountCents, service.currency)}?`)) return
                     invoice.mutate(service.id)
                   }}
                 >

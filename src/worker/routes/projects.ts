@@ -108,6 +108,7 @@ type ProjectInput = {
   status?: string
   commercialModel?: string
   health?: string
+  currency?: string
   budget?: number
   spent?: number
   startDate?: string | null
@@ -128,8 +129,8 @@ projects.post('/', async (c) => {
   const t = now()
   await db
     .prepare(
-      `INSERT INTO projects (id, owner_sub, client_id, name, code, phase, status, commercial_model, health, budget, spent, start_date, target_date, product_owner, delivery_lead, summary, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO projects (id, owner_sub, client_id, name, code, phase, status, commercial_model, health, currency, budget, spent, start_date, target_date, product_owner, delivery_lead, summary, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .bind(
       projectId,
@@ -141,6 +142,7 @@ projects.post('/', async (c) => {
       STATUSES.has(input.status ?? '') ? input.status : 'proposal',
       MODELS.has(input.commercialModel ?? '') ? input.commercialModel : 'time_materials',
       HEALTH.has(input.health ?? '') ? input.health : 'green',
+      input.currency === 'USD' ? 'USD' : 'GHS',
       Math.max(0, Math.round(Number(input.budget) || 0)),
       Math.max(0, Math.round(Number(input.spent) || 0)),
       cleanDate(input.startDate),
@@ -193,7 +195,7 @@ projects.patch('/:id', async (c) => {
     input[camel] === undefined ? (existing[key] as string | null) : (input[camel] as string | null)?.trim() || null
   await db
     .prepare(
-      `UPDATE projects SET name = ?, code = ?, client_id = ?, phase = ?, status = ?, commercial_model = ?, health = ?, budget = ?, spent = ?,
+      `UPDATE projects SET name = ?, code = ?, client_id = ?, phase = ?, status = ?, commercial_model = ?, health = ?, currency = ?, budget = ?, spent = ?,
          start_date = ?, target_date = ?, product_owner = ?, delivery_lead = ?, summary = ?, updated_at = ?
        WHERE owner_sub = ? AND id = ?`,
     )
@@ -205,6 +207,7 @@ projects.patch('/:id', async (c) => {
       input.status && STATUSES.has(input.status) ? input.status : (existing.status as string),
       input.commercialModel && MODELS.has(input.commercialModel) ? input.commercialModel : (existing.commercial_model as string),
       input.health && HEALTH.has(input.health) ? input.health : (existing.health as string),
+      input.currency === undefined ? ((existing.currency as string) ?? 'GHS') : input.currency === 'USD' ? 'USD' : 'GHS',
       input.budget === undefined ? Number(existing.budget) : Math.max(0, Math.round(Number(input.budget) || 0)),
       input.spent === undefined ? Number(existing.spent) : Math.max(0, Math.round(Number(input.spent) || 0)),
       input.startDate === undefined ? (existing.start_date as string | null) : cleanDate(input.startDate),

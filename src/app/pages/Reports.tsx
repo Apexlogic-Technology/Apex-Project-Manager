@@ -40,11 +40,11 @@ export function Reports() {
                   <tr key={p.id} className="border-t border-line">
                     <td className="px-3 py-2 font-medium">{p.name}</td>
                     <td className="px-3 py-2 text-faint">{p.clientName ?? '—'}</td>
-                    <td className="px-3 py-2 text-right tabular-nums">{moneyFromCents(p.budgetCents)}</td>
-                    <td className="px-3 py-2 text-right tabular-nums">{moneyFromCents(p.spentCents)}</td>
-                    <td className="px-3 py-2 text-right tabular-nums">{moneyFromCents(p.billedCents)}</td>
-                    <td className="px-3 py-2 text-right tabular-nums">{moneyFromCents(p.collectedCents)}</td>
-                    <td className="px-3 py-2 text-right tabular-nums">{moneyFromCents(p.marginCents)}</td>
+                    <td className="px-3 py-2 text-right tabular-nums">{moneyFromCents(p.budgetCents, p.currency)}</td>
+                    <td className="px-3 py-2 text-right tabular-nums">{moneyFromCents(p.spentCents, p.currency)}</td>
+                    <td className="px-3 py-2 text-right tabular-nums">{moneyFromCents(p.billedCents, p.currency)}</td>
+                    <td className="px-3 py-2 text-right tabular-nums">{moneyFromCents(p.collectedCents, p.currency)}</td>
+                    <td className="px-3 py-2 text-right tabular-nums">{moneyFromCents(p.marginCents, p.currency)}</td>
                     <td className="px-3 py-2 text-right tabular-nums">{(p.billableMinutes / 60).toFixed(1)}</td>
                   </tr>
                 ))}
@@ -64,6 +64,7 @@ export function Reports() {
               <thead className="bg-surface-2 text-left">
                 <tr>
                   <th className="px-3 py-2">Person</th>
+                  <th className="px-3 py-2">Currency</th>
                   <th className="px-3 py-2 text-right">Billable h</th>
                   <th className="px-3 py-2 text-right">Billable value</th>
                   <th className="px-3 py-2 text-right">Non-billable h</th>
@@ -72,10 +73,11 @@ export function Reports() {
               </thead>
               <tbody>
                 {people.map((p) => (
-                  <tr key={p.accountSub} className="border-t border-line">
+                  <tr key={`${p.accountSub}-${p.currency}`} className="border-t border-line">
                     <td className="px-3 py-2 font-medium">{p.name}</td>
+                    <td className="px-3 py-2 text-faint">{p.currency}</td>
                     <td className="px-3 py-2 text-right tabular-nums">{(p.billableMinutes / 60).toFixed(1)}</td>
-                    <td className="px-3 py-2 text-right tabular-nums">{moneyFromCents(p.billableCents)}</td>
+                    <td className="px-3 py-2 text-right tabular-nums">{moneyFromCents(p.billableCents, p.currency)}</td>
                     <td className="px-3 py-2 text-right tabular-nums">{(p.nonBillableMinutes / 60).toFixed(1)}</td>
                     <td className="px-3 py-2 text-right tabular-nums">{p.billableShare === null ? '—' : `${Math.round(p.billableShare * 100)}%`}</td>
                   </tr>
@@ -86,24 +88,29 @@ export function Reports() {
         )}
       </section>
 
-      {aging && (
+      {aging && aging.length > 0 && (
         <section className="mt-8">
           <h2 className="text-[14px] font-semibold">Invoice aging</h2>
-          <div className="mt-3 grid gap-3 sm:grid-cols-5">
-            {[
-              ['Current', aging.currentCents],
-              ['1-30 days', aging.due30Cents],
-              ['31-60 days', aging.due60Cents],
-              ['61-90 days', aging.due90Cents],
-              ['90+ days', aging.olderCents],
-            ].map(([label, value]) => (
-              <div key={label as string} className="rounded-card border border-line bg-bg p-4">
-                <p className="text-[12px] text-muted">{label}</p>
-                <p className="mt-1 text-[16px] font-semibold tabular-nums">{moneyFromCents(value as number)}</p>
+          {aging.map((bucket) => (
+            <div key={bucket.currency} className="mt-4">
+              <p className="text-[12px] font-medium text-muted">{bucket.currency}</p>
+              <div className="mt-2 grid gap-3 sm:grid-cols-5">
+                {[
+                  ['Current', bucket.currentCents],
+                  ['1-30 days', bucket.due30Cents],
+                  ['31-60 days', bucket.due60Cents],
+                  ['61-90 days', bucket.due90Cents],
+                  ['90+ days', bucket.olderCents],
+                ].map(([label, value]) => (
+                  <div key={label as string} className="rounded-card border border-line bg-bg p-4">
+                    <p className="text-[12px] text-muted">{label}</p>
+                    <p className="mt-1 text-[16px] font-semibold tabular-nums">{moneyFromCents(value as number, bucket.currency)}</p>
+                  </div>
+                ))}
               </div>
-            ))}
-          </div>
-          <p className="mt-2 text-[12px] text-faint">Outstanding {moneyFromCents(aging.outstandingCents)} · {aging.overdueCount} overdue</p>
+              <p className="mt-2 text-[12px] text-faint">Outstanding {moneyFromCents(bucket.outstandingCents, bucket.currency)} · {bucket.overdueCount} overdue</p>
+            </div>
+          ))}
         </section>
       )}
     </div>

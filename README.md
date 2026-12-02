@@ -115,16 +115,19 @@ synced.
 
 The Time & invoices workspace records hours and rates, then creates draft
 invoices from selected billable time. Invoices can be issued in the app and
-printed or saved as PDF from a browser. Everything is billed in Ghana cedis
-(GHS). Tax is a manually entered rate per invoice and is not a jurisdictional
-tax calculation.
+printed or saved as PDF from a browser. Each project carries its own currency
+(GHS or USD), and its invoices, receipts and time rates follow that currency.
+Tax is a manually entered rate per invoice and is not a jurisdictional tax
+calculation. A paid invoice has a printable receipt in both the workspace and
+the client portal.
 
 ## Payments (Paystack, GHS)
 
-Invoices collect through Paystack in Ghana cedis. Save the keys in Settings →
-Payments, or set `PAYSTACK_SECRET_KEY` in the server environment, which takes
-precedence. The secret key is encrypted at rest with a key derived from
-`SESSION_SECRET`.
+Invoices collect through Paystack in the invoice's currency (GHS or USD). Save
+the keys in Settings → Payments, or set `PAYSTACK_SECRET_KEY` in the server
+environment, which takes precedence. The secret key is encrypted at rest with a
+key derived from `SESSION_SECRET`. Your Paystack account must be enabled for the
+currency you are collecting.
 
 Set the webhook URL in the Paystack dashboard to
 `https://your-origin/api/payments/paystack` and enable the `charge.success`

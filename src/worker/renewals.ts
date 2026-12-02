@@ -1,4 +1,3 @@
-import { INVOICE_CURRENCY } from '../shared/types'
 import { id as newId, now } from './db'
 import type { Database } from './env'
 import { addDays } from './recurrence'
@@ -27,6 +26,7 @@ interface ServiceRow {
   kind: string
   status: string
   amount_cents: string | number
+  currency: string
   cycle: string
   client_id: string | null
   client_name: string | null
@@ -34,7 +34,7 @@ interface ServiceRow {
   next_renewal: string | null
 }
 
-const FAILED = 'This agreement cannot be invoiced. Check that it is active, linked to a client and has an amount of at least GH₵1.00.'
+const FAILED = 'This agreement cannot be invoiced. Check that it is active, linked to a client and has an amount of at least 1.00.'
 
 const KIND_LABELS: Record<string, string> = {
   renewal: 'Renewal',
@@ -67,7 +67,7 @@ export async function ensureRenewalInvoice(db: Database, ownerSub: string, servi
     clientId: service.client_id,
     email: service.client_email,
     totalCents: Number(service.amount_cents),
-    currency: INVOICE_CURRENCY,
+    currency: service.currency === 'USD' ? 'USD' : 'GHS',
     nextRenewal: service.next_renewal,
     cycle: service.cycle,
   }
@@ -117,7 +117,7 @@ export async function ensureRenewalInvoice(db: Database, ownerSub: string, servi
         invoiceNumber,
         service.client_name ?? 'Client',
         service.name,
-        INVOICE_CURRENCY,
+        base.currency,
         issueDate,
         dueDate,
         amount,

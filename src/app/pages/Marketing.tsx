@@ -72,7 +72,7 @@ export function Marketing() {
                     <p className="text-[12px] text-faint">
                       {SERVICE_KINDS.find((k) => k.key === service.kind)?.label}
                       {service.clientName ? ` · ${service.clientName}` : ''}
-                      {` · ${moneyFromCents(service.amountCents)} ${service.cycle}`}
+                      {` · ${moneyFromCents(service.amountCents, service.currency)} ${service.cycle}`}
                       {service.planCode ? ' · subscribed' : ''}
                     </p>
                   </div>

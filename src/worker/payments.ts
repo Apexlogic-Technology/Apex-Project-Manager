@@ -6,7 +6,6 @@ import { notifyPaymentReceipt } from './notify'
 import { ensureRenewalInvoice } from './renewals'
 import { storedPaystack, type PaystackConfig } from './settings'
 import { advanceRenewal } from './recurrence'
-import { INVOICE_CURRENCY } from '../shared/types'
 
 // Paystack collects invoice payments in Ghana cedis. The server initialises a
 // transaction for an issued invoice, and either the browser callback or the
@@ -145,9 +144,9 @@ export async function startInvoicePayment(input: {
   const { env, db, ownerSub, invoice, origin } = input
   if (invoice.status === 'paid') throw new PaymentError(409, 'This invoice is already paid.')
   if (invoice.status !== 'issued') throw new PaymentError(409, 'Issue this invoice before collecting payment.')
-  if (invoice.currency !== INVOICE_CURRENCY) throw new PaymentError(400, `Paystack collects ${INVOICE_CURRENCY} only.`)
+  if (!['GHS', 'USD'].includes(invoice.currency)) throw new PaymentError(400, 'Paystack supports GHS and USD invoices.')
   const amount = Math.round(invoice.totalCents)
-  if (!Number.isSafeInteger(amount) || amount < 100) throw new PaymentError(400, 'Paystack needs a total of at least GH₵1.00.')
+  if (!Number.isSafeInteger(amount) || amount < 100) throw new PaymentError(400, `Paystack needs a total of at least ${invoice.currency === 'USD' ? '$1.00' : 'GH₵1.00'}.`)
   const email = input.email?.trim()
   if (!email || !email.includes('@')) throw new PaymentError(400, 'Add an email address to the client before collecting payment.')
   const config = await storedPaystack(db, env)

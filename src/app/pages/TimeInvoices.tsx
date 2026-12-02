@@ -20,7 +20,9 @@ type TimeEntry = {
 }
 
 const today = () => new Date().toISOString().slice(0, 10)
-const money = (cents: number, currency = 'GHS') => new Intl.NumberFormat('en-GH', { style: 'currency', currency }).format(cents / 100)
+const money = (cents: number, currency = 'GHS') =>
+  new Intl.NumberFormat(currency === 'GHS' ? 'en-GH' : 'en-US', { style: 'currency', currency }).format(cents / 100)
+const currencySymbol = (currency: string) => (currency === 'USD' ? '$' : 'GH₵')
 
 export function TimeInvoices() {
   const toast = useToast()
@@ -40,7 +42,9 @@ export function TimeInvoices() {
   const [error, setError] = useState('')
   const [fixedAmount, setFixedAmount] = useState('')
   const [fixedDescription, setFixedDescription] = useState('')
-  const projectBudget = projects.find((project) => project.id === projectId)?.budget ?? 0
+  const selectedProject = projects.find((project) => project.id === projectId)
+  const projectCurrency = selectedProject?.currency ?? 'GHS'
+  const projectBudget = selectedProject?.budget ?? 0
 
   const [timerRunning, setTimerRunning] = useState(false)
   const [timerStart, setTimerStart] = useState<number | null>(null)
@@ -351,7 +355,7 @@ export function TimeInvoices() {
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-[24px] font-semibold tracking-[-0.02em]">Time & invoices</h1>
-          <p className="mt-1 text-[13px] text-muted">Each project is billed at its agreed fixed cost in Ghana cedis. Logging hours is optional and stays internal unless you bill them. Invoices collect through Paystack once it is connected in Settings. Tax is entered manually per invoice.</p>
+          <p className="mt-1 text-[13px] text-muted">Each project is billed in its own currency at the agreed fixed cost. Logging hours is optional and stays internal unless you bill them. Invoices collect through Paystack once it is connected in Settings. Tax is entered manually per invoice.</p>
         </div>
       </header>
 
@@ -390,7 +394,7 @@ export function TimeInvoices() {
               <Field label="Minutes"><Input type="number" min={1} max={1440} required value={minutes} onChange={(event) => setMinutes(event.target.value)} /></Field>
             </div>
             <Field label="Description"><Input maxLength={300} required value={description} onChange={(event) => setDescription(event.target.value)} placeholder="What work was done?" /></Field>
-            <Field label="Hourly rate (GH₵)">
+            <Field label={`Hourly rate (${currencySymbol(projectCurrency)})`}>
               <Input type="number" min="0" step="0.01" required value={hourlyRate} onChange={(event) => setHourlyRate(event.target.value)} placeholder="e.g. 125.00" />
             </Field>
             <label className="flex items-center gap-2 text-[12.5px] text-muted">
@@ -406,7 +410,7 @@ export function TimeInvoices() {
             <h2 className="text-[14px] font-semibold">Fixed project fee</h2>
             <p className="mt-1 text-[12px] text-muted">Bill the agreed project cost as one amount, with no hourly calculation.</p>
             <form onSubmit={createFixedInvoice} className="mt-3 grid gap-3 sm:grid-cols-2">
-              <Field label="Fixed amount (GH₵)">
+              <Field label={`Fixed amount (${currencySymbol(projectCurrency)})`}>
                 <Input type="number" min="0.01" step="0.01" required value={fixedAmount} onChange={(event) => setFixedAmount(event.target.value)} placeholder="e.g. 25000.00" />
               </Field>
               <Field label="Invoice line (optional)">
@@ -434,9 +438,9 @@ export function TimeInvoices() {
                     )}
                     <span className="min-w-0 flex-1">
                       <span className="block text-[13px] font-medium">{entry.description}</span>
-                      <span className="block text-[11.5px] text-faint">{entry.workDate} · {entry.userName} · {(entry.minutes / 60).toFixed(2)} h · {money(entry.rateCents)}/h{entry.billable ? '' : ' · non-billable'} · {entry.status}</span>
+                      <span className="block text-[11.5px] text-faint">{entry.workDate} · {entry.userName} · {(entry.minutes / 60).toFixed(2)} h · {money(entry.rateCents, projectCurrency)}/h{entry.billable ? '' : ' · non-billable'} · {entry.status}</span>
                     </span>
-                    {entry.billable && entry.rateCents > 0 && <span className="text-[12.5px] tabular-nums">{money(Math.round(entry.minutes * entry.rateCents / 60))}</span>}
+                    {entry.billable && entry.rateCents > 0 && <span className="text-[12.5px] tabular-nums">{money(Math.round(entry.minutes * entry.rateCents / 60), projectCurrency)}</span>}
                     {entry.status === 'draft' || entry.status === 'rejected' ? <Button size="sm" disabled={busy} onClick={() => submitEntry(entry.id)}>Submit</Button> : null}
                     {entry.status === 'submitted' ? <>
                       <Button size="sm" variant="primary" disabled={busy} onClick={() => approveEntry(entry.id)}>Approve</Button>
@@ -451,7 +455,7 @@ export function TimeInvoices() {
             )}
             {selected.length > 0 && (
               <form onSubmit={createInvoice} className="border-t border-line bg-bg/50 p-4">
-                <h3 className="text-[13px] font-semibold">Create draft invoice · {money(invoiceSubtotal)}</h3>
+                <h3 className="text-[13px] font-semibold">Create draft invoice · {money(invoiceSubtotal, projectCurrency)}</h3>
                 <div className="mt-3 grid gap-3 sm:grid-cols-2">
                   <Field label="Manual tax rate (%)"><Input type="number" min="0" max="100" step="0.01" value={taxPercent} onChange={(event) => setTaxPercent(event.target.value)} /></Field>
                   <Field label="Due date (optional)"><Input type="date" value={dueDate} onChange={(event) => setDueDate(event.target.value)} /></Field>
@@ -481,6 +485,7 @@ export function TimeInvoices() {
               {invoice.status === 'issued' && <Button size="sm" variant="primary" disabled={busy} onClick={() => void payLink(invoice.id)}>Pay link</Button>}
               {invoice.status === 'issued' && <Button size="sm" disabled={busy} onClick={() => void markPaid(invoice.id)}>Mark paid</Button>}
               {invoice.status === 'issued' && <Button size="sm" disabled={busy} onClick={() => void remindInvoice(invoice.id)}>Remind</Button>}
+              {invoice.status === 'paid' && <Button size="sm" onClick={() => window.open(`/api/billing/invoices/${invoice.id}/receipt`, '_blank', 'noopener')}>Receipt</Button>}
               {invoice.status === 'draft' && <Button size="sm" variant="primary" disabled={busy} onClick={() => issueInvoice(invoice.id)}>Issue</Button>}
               {invoice.status === 'draft' && <Button size="sm" variant="danger" disabled={busy} onClick={() => deleteInvoice(invoice.id)}>Delete</Button>}
             </li>

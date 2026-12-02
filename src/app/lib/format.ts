@@ -1,14 +1,16 @@
-// The workspace bills in Ghana cedis, so every amount in the app is formatted
-// as GHS. Invoices store minor units (pesewas), which is what Paystack charges.
-const currency = new Intl.NumberFormat('en-GH', { style: 'currency', currency: 'GHS', maximumFractionDigits: 0 })
-const compact = new Intl.NumberFormat('en-GH', { style: 'currency', currency: 'GHS', notation: 'compact', maximumFractionDigits: 1 })
+// Projects and invoices each carry their own currency. Amounts without an
+// explicit currency keep the workspace default of Ghana cedis.
+const localeFor = (currencyCode: string) => (currencyCode === 'GHS' ? 'en-GH' : 'en-US')
 
-export const money = (value: number) => currency.format(value)
-export const moneyCompact = (value: number) => compact.format(value)
+export const money = (value: number, currencyCode = 'GHS') =>
+  new Intl.NumberFormat(localeFor(currencyCode), { style: 'currency', currency: currencyCode, maximumFractionDigits: 0 }).format(value)
 
-/** Minor units (pesewas) to a GH₵ amount. */
+export const moneyCompact = (value: number, currencyCode = 'GHS') =>
+  new Intl.NumberFormat(localeFor(currencyCode), { style: 'currency', currency: currencyCode, notation: 'compact', maximumFractionDigits: 1 }).format(value)
+
+/** Minor units to a formatted amount in the row's currency. */
 export const moneyFromCents = (cents: number, currencyCode = 'GHS') =>
-  new Intl.NumberFormat('en-GH', { style: 'currency', currency: currencyCode }).format(cents / 100)
+  new Intl.NumberFormat(localeFor(currencyCode), { style: 'currency', currency: currencyCode }).format(cents / 100)
 
 export function relativeTime(ts: number, now = Date.now()): string {
   const diff = now - ts

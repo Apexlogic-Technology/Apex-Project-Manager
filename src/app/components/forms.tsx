@@ -4,6 +4,7 @@ import { api, useApiMutation, useClients, useProject, useProjects } from '../lib
 import { fromDateInput, toDateInput } from '../lib/format'
 import {
   COMMERCIAL_MODELS,
+  CURRENCIES,
   ITEM_STATUSES,
   ITEM_TYPES,
   MEETING_KINDS,
@@ -16,6 +17,7 @@ import {
   SERVICE_STATUSES,
   type Client,
   type CommercialModel,
+  type Currency,
   type ItemStatus,
   type ItemType,
   type Meeting,
@@ -156,18 +158,21 @@ export function ProjectForm({ open, onClose, initial }: { open: boolean; onClose
             </FieldSelect>
           </Field>
         </div>
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="Fixed project cost (GH₵)">
-            <span className="relative block">
-              <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[12px] text-faint">GH₵</span>
-              <FieldInput type="number" min={0} step="any" className="pl-7" value={form.budget} onChange={(e) => setForm({ ...form, budget: e.target.value })} />
-            </span>
+        <div className="grid grid-cols-3 gap-3">
+          <Field label="Project currency">
+            <FieldSelect value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value as Currency })}>
+              {CURRENCIES.map((c) => (
+                <option key={c.key} value={c.key}>
+                  {c.label}
+                </option>
+              ))}
+            </FieldSelect>
           </Field>
-          <Field label="Spent to date (GH₵)">
-            <span className="relative block">
-              <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[12px] text-faint">GH₵</span>
-              <FieldInput type="number" min={0} step="any" className="pl-7" value={form.spent} onChange={(e) => setForm({ ...form, spent: e.target.value })} />
-            </span>
+          <Field label={`Fixed project cost (${CURRENCIES.find((c) => c.key === form.currency)?.symbol ?? 'GH₵'})`}>
+            <FieldInput type="number" min={0} step="any" value={form.budget} onChange={(e) => setForm({ ...form, budget: e.target.value })} />
+          </Field>
+          <Field label={`Spent to date (${CURRENCIES.find((c) => c.key === form.currency)?.symbol ?? 'GH₵'})`}>
+            <FieldInput type="number" min={0} step="any" value={form.spent} onChange={(e) => setForm({ ...form, spent: e.target.value })} />
           </Field>
         </div>
         <div className="grid grid-cols-2 gap-3">
@@ -201,6 +206,7 @@ function blankProject(initial?: Project) {
     code: initial?.code ?? '',
     clientId: initial?.clientId ?? '',
     commercialModel: initial?.commercialModel ?? ('time_materials' as CommercialModel),
+    currency: initial?.currency ?? ('GHS' as Currency),
     phase: initial?.phase ?? ('pre_engagement' as ProjectPhase),
     status: initial?.status ?? ('proposal' as ProjectStatus),
     health: initial?.health ?? ('green' as ProjectHealth),
@@ -843,8 +849,17 @@ export function ServiceForm({ open, onClose, initial }: { open: boolean; onClose
         <Field label={form.kind === 'renewal' ? 'Registrar, host or vendor' : 'Support provider'}> 
           <FieldInput value={form.provider} onChange={(e) => setForm({ ...form, provider: e.target.value })} placeholder={form.kind === 'renewal' ? 'Namecheap, Hetzner, Cloudflare' : 'Internal team'} />
         </Field>
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="Amount (GH₵)">
+        <div className="grid grid-cols-3 gap-3">
+          <Field label="Currency">
+            <FieldSelect value={form.currency} onChange={(e) => setForm({ ...form, currency: e.target.value as Currency })}>
+              {CURRENCIES.map((c) => (
+                <option key={c.key} value={c.key}>
+                  {c.key}
+                </option>
+              ))}
+            </FieldSelect>
+          </Field>
+          <Field label="Amount">
             <FieldInput type="number" min={0} step="0.01" required value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} placeholder="e.g. 350.00" />
           </Field>
           <Field label="Billing cycle">
@@ -896,6 +911,7 @@ function blankService(initial?: ServiceAgreement) {
     name: initial?.name ?? '',
     provider: initial?.provider ?? '',
     amount: initial ? String(initial.amountCents / 100) : '',
+    currency: initial?.currency ?? ('GHS' as Currency),
     cycle: initial?.cycle ?? ('monthly' as ServiceCycle),
     startDate: initial?.startDate ?? '',
     nextRenewal: initial?.nextRenewal ?? '',

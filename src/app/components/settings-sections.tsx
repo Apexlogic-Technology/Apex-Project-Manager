@@ -446,7 +446,7 @@ export function PaymentsSection({ currentRole }: { currentRole: MemberRole }) {
         </Badge>
       </div>
       <p className="mt-1 text-[12.5px] text-muted">
-        Issue an invoice, then collect it through Paystack in Ghana cedis (GH₵) by card, mobile money or bank transfer. Your client pays from
+        Issue an invoice, then collect it through Paystack in the project's currency (GH₵ or USD) by card, mobile money or bank transfer. Your client pays from
         their portal, or you can open the checkout link and send it to them.
       </p>
 
@@ -467,7 +467,7 @@ export function PaymentsSection({ currentRole }: { currentRole: MemberRole }) {
         <div className="sm:col-span-2 rounded-control bg-surface-2/60 p-3 text-[11.5px] text-muted">
           <p className="font-medium text-fg">Webhook URL</p>
           <p className="mt-0.5 break-all font-mono text-[11px]">{webhookUrl}</p>
-          <p className="mt-1">Add it in Paystack → Settings → API Keys &amp; Webhooks and enable the <span className="font-mono">charge.success</span> event. Currency: GH₵.</p>
+          <p className="mt-1">Add it in Paystack → Settings → API Keys &amp; Webhooks and enable the <span className="font-mono">charge.success</span> event. Currency follows the project: GH₵ or USD.</p>
         </div>
         <div className="flex items-end justify-end gap-2 sm:col-span-2">
           <Button type="submit" variant="primary" loading={busy === 'save'} disabled={!editable || (!form.publicKey.trim() && !form.secretKey.trim())}>

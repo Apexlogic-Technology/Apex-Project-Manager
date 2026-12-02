@@ -463,6 +463,12 @@ export interface Client {
   contractValue?: number
 }
 
+export type Currency = 'GHS' | 'USD'
+export const CURRENCIES: { key: Currency; label: string; symbol: string }[] = [
+  { key: 'GHS', label: 'Ghana cedi (GH₵)', symbol: 'GH₵' },
+  { key: 'USD', label: 'US dollar ($)', symbol: '$' },
+]
+
 export interface Project {
   id: string
   clientId: string | null
@@ -473,6 +479,7 @@ export interface Project {
   status: ProjectStatus
   commercialModel: CommercialModel
   health: ProjectHealth
+  currency: Currency
   budget: number
   spent: number
   startDate: string | null
@@ -675,7 +682,7 @@ export interface Overview {
   }
   phases: { phase: ProjectPhase; count: number }[]
   velocity: { label: string; value: number }[]
-  budgetByProject: { id: string; name: string; budget: number; spent: number; health: ProjectHealth }[]
+  budgetByProject: { id: string; name: string; currency: string; budget: number; spent: number; health: ProjectHealth }[]
   attention: Project[]
   milestones: { id: string; label: string; detail: string; projectId: string; projectName: string; date: string }[]
   recentDocs: ProjectDocument[]
@@ -952,6 +959,7 @@ export interface MoneyReportProject {
   id: string
   name: string
   clientName: string | null
+  currency: string
   budgetCents: number
   spentCents: number
   billedCents: number
@@ -966,22 +974,26 @@ export interface MoneyReportProject {
 export interface MoneyReportPerson {
   accountSub: string
   name: string
+  currency: string
   billableMinutes: number
   billableCents: number
   nonBillableMinutes: number
   billableShare: number | null
 }
 
+export interface MoneyReportAging {
+  currency: string
+  currentCents: number
+  due30Cents: number
+  due60Cents: number
+  due90Cents: number
+  olderCents: number
+  outstandingCents: number
+  overdueCount: number
+}
+
 export interface MoneyReport {
   projects: MoneyReportProject[]
   people: MoneyReportPerson[]
-  aging: {
-    currentCents: number
-    due30Cents: number
-    due60Cents: number
-    due90Cents: number
-    olderCents: number
-    outstandingCents: number
-    overdueCount: number
-  }
+  aging: MoneyReportAging[]
 }

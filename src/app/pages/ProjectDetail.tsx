@@ -154,8 +154,8 @@ export function ProjectDetail() {
       <div className="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Card className="p-4">
           <p className="text-[12.5px] text-muted">Budget burn</p>
-          <p className="mt-1 text-[20px] font-semibold tabular-nums">{moneyCompact(project.spent)}</p>
-          <p className="text-[11.5px] text-faint">of {moneyCompact(project.budget)} · {budgetPct}%</p>
+          <p className="mt-1 text-[20px] font-semibold tabular-nums">{moneyCompact(project.spent, project.currency)}</p>
+          <p className="text-[11.5px] text-faint">of {moneyCompact(project.budget, project.currency)} · {budgetPct}%</p>
           <span className="mt-2 block h-1.5 overflow-hidden rounded-[3px] bg-surface-2">
             <span
               className={cx('block h-full rounded-[3px]', project.health === 'red' ? 'bg-danger' : project.health === 'amber' ? 'bg-warning' : 'bg-success')}

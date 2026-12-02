@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises'
 import { appOrigin, privateJson } from '../auth'
 import { DOCUMENT_SELECT, ITEM_SELECT, MEETING_SELECT, PROJECT_SELECT, RISK_SELECT, SPRINT_SELECT, id, mapAttachment, mapDocument, mapItem, mapMeeting, mapProject, mapRisk, mapSprint, now } from '../db'
 import type { AppContext, Database } from '../env'
-import { INVOICE_SELECT, invoiceView, type InvoiceRow } from '../invoice'
+import { INVOICE_SELECT, invoiceView, receiptHtml, type InvoiceRow } from '../invoice'
 import { inBackground, notifySigned, notifyThreadMessage } from '../notify'
 import { PaymentError, startInvoicePayment, verifyAndSettle } from '../payments'
 import { addDays, serviceView } from '../recurrence'
@@ -376,6 +376,28 @@ portal.get('/invoices', async (c) => {
     items: rows.results.map(invoiceView),
     payments: { configured: payments.configured, testMode: payments.testMode, publicKey: payments.publicKey },
   })
+})
+
+portal.get('/invoices/:id/receipt', async (c) => {
+  const db = c.get('db')
+  const { owner, clientId } = await clientOf(c)
+  if (!clientId) return c.json({ error: 'This account is not linked to a client yet.' }, 403)
+  const invoice = await db
+    .prepare(`${INVOICE_SELECT} WHERE i.owner_sub = ? AND i.client_id = ? AND i.id = ?`)
+    .bind(owner, clientId, c.req.param('id'))
+    .first<InvoiceRow>()
+  if (!invoice) return c.json({ error: 'Not found.' }, 404)
+  if (invoice.status !== 'paid') return c.json({ error: 'A receipt is available once the invoice is paid.' }, 409)
+  const rows = await db
+    .prepare(`SELECT description, amount_cents FROM invoice_lines WHERE owner_sub = ? AND invoice_id = ? ORDER BY id`)
+    .bind(owner, invoice.id)
+    .all<{ description: string; amount_cents: string | number }>()
+  const body = receiptHtml(invoice, rows.results.map((row) => ({ description: row.description, amountCents: Number(row.amount_cents) })))
+  c.header('Content-Type', 'text/html; charset=utf-8')
+  c.header('Content-Disposition', `inline; filename="${invoice.invoice_number}-receipt.html"`)
+  c.header('Cache-Control', 'private, no-store')
+  c.header('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; frame-ancestors 'none'")
+  return c.body(body)
 })
 
 portal.post('/invoices/:id/pay', async (c) => {

@@ -10,7 +10,7 @@ reports.get('/money', async (c) => {
 
   const projectRows = await db
     .prepare(
-      `SELECT p.id, p.name, cl.name AS client_name,
+      `SELECT p.id, p.name, cl.name AS client_name, p.currency,
               p.budget, p.spent
        FROM projects p LEFT JOIN clients cl ON cl.id = p.client_id AND cl.owner_sub = p.owner_sub
        WHERE p.owner_sub = ? ORDER BY p.name`,
@@ -57,7 +57,7 @@ reports.get('/money', async (c) => {
   const timeByProject = new Map<string, { billableMinutes: number; billableValue: number }>()
   for (const r of timeAgg.results as { project_id: string; billable_minutes: number; billable_value: number }[]) timeByProject.set(r.project_id, { billableMinutes: Number(r.billable_minutes), billableValue: Number(r.billable_value) })
 
-  const projects = (projectRows.results as { id: string; name: string; client_name: string | null; budget: number; spent: number }[]).map((p) => {
+  const projects = (projectRows.results as { id: string; name: string; client_name: string | null; currency: string | null; budget: number; spent: number }[]).map((p) => {
     const t = timeByProject.get(p.id) ?? { billableMinutes: 0, billableValue: 0 }
     const billed = billedByProject.get(p.id) ?? 0
     const collected = collectedByProject.get(p.id) ?? 0
@@ -73,6 +73,7 @@ reports.get('/money', async (c) => {
       id: p.id,
       name: p.name,
       clientName: p.client_name,
+      currency: p.currency ?? 'GHS',
       budgetCents,
       spentCents,
       billedCents: billed,
@@ -88,23 +89,25 @@ reports.get('/money', async (c) => {
   // People: billable vs non-billable minutes and value
   const peopleAgg = await db
     .prepare(
-      `SELECT account_sub,
-              COALESCE(SUM(CASE WHEN billable = 1 THEN minutes ELSE 0 END),0) AS billable_minutes,
-              COALESCE(SUM(CASE WHEN billable = 1 THEN rate_cents * minutes ELSE 0 END),0) AS billable_value,
-              COALESCE(SUM(CASE WHEN billable = 0 THEN minutes ELSE 0 END),0) AS nonbillable_minutes
-       FROM time_entries WHERE owner_sub = ? AND status IN ('draft','submitted','approved')
-       GROUP BY account_sub`,
+      `SELECT t.account_sub, COALESCE(p.currency,'GHS') AS currency,
+              COALESCE(SUM(CASE WHEN t.billable = 1 THEN t.minutes ELSE 0 END),0) AS billable_minutes,
+              COALESCE(SUM(CASE WHEN t.billable = 1 THEN t.rate_cents * t.minutes ELSE 0 END),0) AS billable_value,
+              COALESCE(SUM(CASE WHEN t.billable = 0 THEN t.minutes ELSE 0 END),0) AS nonbillable_minutes
+       FROM time_entries t JOIN projects p ON p.id = t.project_id AND p.owner_sub = t.owner_sub
+       WHERE t.owner_sub = ? AND t.status IN ('draft','submitted','approved')
+       GROUP BY t.account_sub, p.currency`,
     )
     .bind(ownerSub)
     .all()
 
-  const people = (peopleAgg.results as { account_sub: string; billable_minutes: number; billable_value: number; nonbillable_minutes: number }[]).map((r) => {
+  const people = (peopleAgg.results as { account_sub: string; currency: string; billable_minutes: number; billable_value: number; nonbillable_minutes: number }[]).map((r) => {
     const bm = Number(r.billable_minutes)
     const nbm = Number(r.nonbillable_minutes)
     const total = bm + nbm
     return {
       accountSub: r.account_sub,
       name: r.account_sub,
+      currency: r.currency ?? 'GHS',
       billableMinutes: bm,
       billableCents: Number(r.billable_value),
       nonBillableMinutes: nbm,
@@ -114,35 +117,33 @@ reports.get('/money', async (c) => {
 
   // Aging: issued invoices
   const issuedInvoices = await db
-    .prepare(`SELECT total_cents, due_date FROM invoices WHERE owner_sub = ? AND status = 'issued'`)
+    .prepare(`SELECT total_cents, due_date, currency FROM invoices WHERE owner_sub = ? AND status = 'issued'`)
     .bind(ownerSub)
     .all()
   const now = Date.now()
   const day = 24 * 60 * 60 * 1000
-  let currentCents = 0
-  let due30Cents = 0
-  let due60Cents = 0
-  let due90Cents = 0
-  let olderCents = 0
-  let overdueCount = 0
-  for (const r of issuedInvoices.results as { total_cents: number; due_date: string | null }[]) {
+  const agingByCurrency = new Map<string, { currency: string; currentCents: number; due30Cents: number; due60Cents: number; due90Cents: number; olderCents: number; outstandingCents: number; overdueCount: number }>()
+  for (const r of issuedInvoices.results as { total_cents: number; due_date: string | null; currency: string }[]) {
+    const currency = r.currency || 'GHS'
+    const bucket = agingByCurrency.get(currency) ?? { currency, currentCents: 0, due30Cents: 0, due60Cents: 0, due90Cents: 0, olderCents: 0, outstandingCents: 0, overdueCount: 0 }
     const amount = Number(r.total_cents)
     const due = r.due_date ? Date.parse(r.due_date) : now
     const overdue = now - due
-    if (overdue <= 0) currentCents += amount
+    if (overdue <= 0) bucket.currentCents += amount
     else {
-      overdueCount++
-      if (overdue <= 30 * day) due30Cents += amount
-      else if (overdue <= 60 * day) due60Cents += amount
-      else if (overdue <= 90 * day) due90Cents += amount
-      else olderCents += amount
+      bucket.overdueCount++
+      if (overdue <= 30 * day) bucket.due30Cents += amount
+      else if (overdue <= 60 * day) bucket.due60Cents += amount
+      else if (overdue <= 90 * day) bucket.due90Cents += amount
+      else bucket.olderCents += amount
     }
+    bucket.outstandingCents += amount
+    agingByCurrency.set(currency, bucket)
   }
-  const outstandingCents = currentCents + due30Cents + due60Cents + due90Cents + olderCents
 
   return privateJson(c, {
     projects,
     people,
-    aging: { currentCents, due30Cents, due60Cents, due90Cents, olderCents, outstandingCents, overdueCount },
+    aging: [...agingByCurrency.values()].sort((a, b) => a.currency.localeCompare(b.currency)),
   })
 })

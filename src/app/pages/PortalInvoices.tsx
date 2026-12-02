@@ -115,6 +115,11 @@ export function PortalInvoices() {
                   </span>
                   <span className="font-medium tabular-nums">{moneyFromCents(invoice.totalCents, invoice.currency)}</span>
                   <Badge tone={meta.tone}>{meta.label}</Badge>
+                  {invoice.status === 'paid' && (
+                    <Button size="sm" onClick={() => window.open(`/api/portal/invoices/${invoice.id}/receipt`, '_blank', 'noopener')}>
+                      Receipt
+                    </Button>
+                  )}
                   {invoice.status === 'issued' && configured && (
                     <Button
                       size="sm"

@@ -304,7 +304,7 @@ export function PortalProjectPage() {
       <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Kpi label="Phase" value={phaseMeta(project.phase).label} hint={phaseMeta(project.phase).gate} />
         <Kpi label="Backlog" value={`${project.openItems ?? 0} open`} hint={`${project.doneItems ?? 0} done`} />
-        <Kpi label="Budget spent" value={moneyCompact(project.spent)} hint={`of ${moneyCompact(project.budget)}`} />
+        <Kpi label="Budget spent" value={moneyCompact(project.spent, project.currency)} hint={`of ${moneyCompact(project.budget, project.currency)}`} />
         <Kpi label="Target date" value={project.targetDate ? shortDate(project.targetDate) : '—'} hint={project.productOwner ? `Product Owner ${project.productOwner}` : undefined} />
       </div>
 

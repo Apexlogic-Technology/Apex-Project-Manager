@@ -6,7 +6,6 @@ import type { AppContext, Database } from '../env'
 import {
   DELIVERABLE_CATEGORIES,
   DELIVERABLE_STATUSES,
-  INVOICE_CURRENCY,
   type DeliverableCategory,
   type DeliverableStatus,
   type ServiceAgreement,
@@ -261,6 +260,7 @@ services.post('/', async (c) => {
   if (!Number.isSafeInteger(input.amountCents) || Number(input.amountCents) < 0 || Number(input.amountCents) > MAX_CENTS) {
     return c.json({ error: 'Enter a valid amount.' }, 400)
   }
+  const currency = input.currency === 'USD' ? 'USD' : 'GHS'
   const startDate = optionalDate(input.startDate)
   const nextRenewal = optionalDate(input.nextRenewal)
   if (input.startDate && !startDate) return c.json({ error: 'Enter a valid start date.' }, 400)
@@ -288,7 +288,7 @@ services.post('/', async (c) => {
       name,
       optionalText(input.provider, 160),
       Number(input.amountCents),
-      INVOICE_CURRENCY,
+      currency,
       CYCLES.has(input.cycle as ServiceCycle) ? input.cycle : 'monthly',
       startDate,
       nextRenewal,
@@ -337,7 +337,7 @@ services.patch('/:id', async (c) => {
   await db
     .prepare(
       `UPDATE service_agreements
-       SET client_id = ?, kind = ?, name = ?, provider = ?, amount_cents = ?, cycle = ?, start_date = ?, next_renewal = ?, status = ?, auto_renew = ?, notes = ?, updated_at = ?
+       SET client_id = ?, kind = ?, name = ?, provider = ?, amount_cents = ?, currency = ?, cycle = ?, start_date = ?, next_renewal = ?, status = ?, auto_renew = ?, notes = ?, updated_at = ?
        WHERE owner_sub = ? AND id = ?`,
     )
     .bind(
@@ -346,6 +346,7 @@ services.patch('/:id', async (c) => {
       name,
       input.provider === undefined ? ((existing.provider as string | null) ?? null) : optionalText(input.provider, 160),
       amountCents,
+      input.currency === undefined ? ((existing.currency as string) ?? 'GHS') : input.currency === 'USD' ? 'USD' : 'GHS',
       input.cycle && CYCLES.has(input.cycle as ServiceCycle) ? input.cycle : (existing.cycle as string),
       startDate,
       nextRenewal,
@@ -387,7 +388,7 @@ services.post('/:id/renew', async (c) => {
 services.post('/:id/invoice', async (c) => {
   const invoice = await ensureRenewalInvoice(c.get('db'), c.get('access').ownerSub, c.req.param('id'))
   if (!invoice) {
-    return c.json({ error: 'Only an active agreement linked to a client with an amount of at least GH₵1.00 can be invoiced.' }, 409)
+    return c.json({ error: 'Only an active agreement linked to a client with an amount of at least 1.00 can be invoiced.' }, 409)
   }
   return privateJson(c, { invoice }, invoice.created ? 201 : 200)
 })

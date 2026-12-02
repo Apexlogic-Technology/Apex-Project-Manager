@@ -293,7 +293,7 @@ workspace.get('/overview', async (c) => {
         )
         .bind(owner),
       db
-        .prepare(`SELECT id, name, budget, spent, health FROM projects WHERE owner_sub = ? AND status <> 'closed' ORDER BY budget DESC LIMIT 6`)
+        .prepare(`SELECT id, name, currency, budget, spent, health FROM projects WHERE owner_sub = ? AND status <> 'closed' ORDER BY budget DESC LIMIT 6`)
         .bind(owner),
       db.prepare(`${PROJECT_SELECT} WHERE p.owner_sub = ? AND p.status = 'active' AND p.health <> 'green' ORDER BY p.health DESC LIMIT 4`).bind(owner),
       db
@@ -397,9 +397,10 @@ workspace.get('/overview', async (c) => {
       .slice()
       .reverse()
       .map((r) => ({ label: r.name.replace(/^Sprint\s*/i, 'S'), value: Number(r.completed_points) })),
-    budgetByProject: (budgetByProject.results as { id: string; name: string; budget: number; spent: number; health: 'green' }[]).map((r) => ({
+    budgetByProject: (budgetByProject.results as { id: string; name: string; currency: string; budget: number; spent: number; health: 'green' }[]).map((r) => ({
       id: r.id,
       name: r.name,
+      currency: r.currency ?? 'GHS',
       budget: Number(r.budget),
       spent: Number(r.spent),
       health: r.health,

@@ -513,7 +513,7 @@ const MIGRATIONS = [
       `CREATE UNIQUE INDEX IF NOT EXISTS service_agreements_plan ON service_agreements(plan_code) WHERE plan_code IS NOT NULL`,
       `CREATE TABLE IF NOT EXISTS service_deliverables (
         id TEXT PRIMARY KEY,
-        owner_sub TEXT NOT NULL REFERENCES users(sub),
+        owner_sub TEXT NOT NULL REFERENCES accounts(sub),
         service_id TEXT NOT NULL REFERENCES service_agreements(id) ON DELETE CASCADE,
         category TEXT NOT NULL DEFAULT 'maintenance' CHECK (category IN ('campaign','content','maintenance','reporting')),
         title TEXT NOT NULL,
@@ -535,6 +535,20 @@ const MIGRATIONS = [
       `ALTER TABLE documents ADD COLUMN IF NOT EXISTS signed_off_agent TEXT`,
       // Dunning: the last reminder sent for an overdue invoice.
       `ALTER TABLE invoices ADD COLUMN IF NOT EXISTS last_reminded_at BIGINT`,
+    ],
+  },
+  {
+    version: 11,
+    statements: [
+      // Projects can be priced in cedis or US dollars; invoices inherit the
+      // project's currency so a USD engagement is billed and receipted in USD.
+      `ALTER TABLE projects ADD COLUMN IF NOT EXISTS currency TEXT NOT NULL DEFAULT 'GHS'`,
+      `DO $$
+       BEGIN
+         IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'projects_currency_check') THEN
+           ALTER TABLE projects ADD CONSTRAINT projects_currency_check CHECK (currency IN ('GHS','USD'));
+         END IF;
+       END $$`,
     ],
   },
 ]
@@ -622,6 +636,7 @@ export function mapProject(r: Row) {
     status: r.status as 'active',
     commercialModel: r.commercial_model as 'time_materials',
     health: r.health as 'green',
+    currency: r.currency === 'USD' ? ('USD' as const) : ('GHS' as const),
     budget: num(r.budget),
     spent: num(r.spent),
     startDate: text(r.start_date),

@@ -19,13 +19,17 @@ export function Projects() {
   const { data, isLoading } = useProjects({ phase, status, q })
   const items = data?.items ?? []
   const active = items.filter((project) => project.status === 'active')
-  const totalBudget = active.reduce((sum, project) => sum + project.budget, 0)
+  const budgetTotals = active.reduce<Record<string, number>>((totals, project) => {
+    totals[project.currency] = (totals[project.currency] ?? 0) + project.budget
+    return totals
+  }, {})
+  const budgetSummary = Object.entries(budgetTotals).map(([currency, total]) => money(total, currency)).join(' + ')
 
   return (
     <div className="mx-auto max-w-[1240px] p-5 sm:p-8">
       <PageHeader
         title="Projects"
-        subtitle={data ? `${items.length} shown · ${money(totalBudget)} under active delivery` : undefined}
+        subtitle={data ? `${items.length} shown${budgetSummary ? ` · ${budgetSummary} under active delivery` : ''}` : undefined}
         actions={
           <Button variant="primary" onClick={() => setCreating(true)}>
             <Plus />
@@ -101,7 +105,7 @@ export function Projects() {
                 <div className="mt-3">
                   <div className="flex items-baseline justify-between text-[12px]">
                     <span className="text-faint">
-                      {moneyCompact(project.spent)} of {moneyCompact(project.budget)}
+                      {moneyCompact(project.spent, project.currency)} of {moneyCompact(project.budget, project.currency)}
                     </span>
                     <span className={cx('tabular-nums', pct > 90 ? 'text-danger' : 'text-muted')}>{pct}%</span>
                   </div>

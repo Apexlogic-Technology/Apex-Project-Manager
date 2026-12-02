@@ -221,7 +221,7 @@ export function Overview() {
                       {project.name}
                     </Link>
                     <span className="shrink-0 tabular-nums text-muted">
-                      {money(project.spent)} <span className="text-faint">/ {moneyCompact(project.budget)}</span>
+                      {money(project.spent, project.currency)} <span className="text-faint">/ {moneyCompact(project.budget, project.currency)}</span>
                     </span>
                   </div>
                   <div className="mt-1.5 flex items-center gap-2">
