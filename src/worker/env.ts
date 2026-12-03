@@ -52,8 +52,13 @@ export interface Env {
   GITHUB_APP_PRIVATE_KEY?: string
   // Server-only Gemini API key for document import. Never exposed to the app.
   GEMINI_API_KEY?: string
-  // Flash-class model used for extraction; defaults in src/worker/ai.ts.
+  // Gemini model used when Gemini is the selected provider.
   GEMINI_MODEL?: string
+  // Optional AI provider overrides. OpenRouter credentials may also be saved
+  // encrypted in workspace settings.
+  AI_PROVIDER?: string
+  OPENROUTER_API_KEY?: string
+  OPENROUTER_MODEL?: string
   // Paystack secret key for invoice payments. When set it overrides the key
   // saved in Settings; the workspace bills in Ghana cedis (GHS).
   PAYSTACK_SECRET_KEY?: string

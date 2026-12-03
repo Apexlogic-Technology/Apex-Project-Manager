@@ -3,7 +3,6 @@ import { readFile } from 'node:fs/promises'
 
 import {
   AiImportError,
-  DEFAULT_GEMINI_MODEL,
   draftProjectDocument,
   extractFollowUps,
   extractProjectImport,
@@ -15,7 +14,7 @@ import { DOCUMENT_SELECT, id, mapDocument, now } from '../db'
 import { draftDocument } from '../drafts'
 import type { AppContext, Database, DatabaseStatement } from '../env'
 import { loadDraftContext } from '../project-draft'
-import { gateDocumentsFor } from '../settings'
+import { gateDocumentsFor, resolveAiProvider } from '../settings'
 import { attachmentPath } from '../storage'
 import { DOC_KINDS, docMeta, type AiDecision, type AiImportItem, type AiImportRisk } from '../../shared/types'
 
@@ -276,13 +275,9 @@ async function appendDecisions(
 // Phase 1: extract board items and risks from a project attachment or from
 // notes the user pastes in.
 ai.post('/projects/:projectId/extract', async (c) => {
-  if (!c.env.GEMINI_API_KEY) {
-    return c.json(
-      { error: 'ai_not_configured', message: 'AI import is not configured. Add GEMINI_API_KEY to the server environment and restart.' },
-      503,
-    )
-  }
   const db = c.get('db')
+  const config = await resolveAiProvider(db, c.env)
+  if (!config) return c.json({ error: 'ai_not_configured', message: 'Configure an AI provider in Settings → AI before importing.' }, 503)
   const owner = c.get('user').sub
   const projectId = c.req.param('projectId')
   const project = await projectFor(db, owner, projectId)
@@ -313,8 +308,7 @@ ai.post('/projects/:projectId/extract', async (c) => {
       source = { id: attachment.id, name: attachment.name, content: attachment.content }
     }
     const result = await extractProjectImport({
-      apiKey: c.env.GEMINI_API_KEY,
-      model: c.env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL,
+      ...config,
       fileName: source.name,
       content: source.content,
     })
@@ -354,14 +348,9 @@ ai.post('/projects/:projectId/apply', async (c) => {
 // Phase 2: complete an existing document template from project data and an
 // optional source attachment. The result is a draft the user can edit.
 ai.post('/projects/:projectId/document-draft', async (c) => {
-  if (!c.env.GEMINI_API_KEY) {
-    return c.json(
-      { error: 'ai_not_configured', message: 'AI drafting is not configured. Add GEMINI_API_KEY to the server environment and restart.' },
-      503,
-    )
-  }
-
   const db = c.get('db')
+  const config = await resolveAiProvider(db, c.env)
+  if (!config) return c.json({ error: 'ai_not_configured', message: 'Configure an AI provider in Settings → AI before drafting.' }, 503)
   const owner = c.get('user').sub
   const projectId = c.req.param('projectId')
   const project = await projectFor(db, owner, projectId)
@@ -392,8 +381,7 @@ ai.post('/projects/:projectId/document-draft', async (c) => {
     }
 
     const body = await draftProjectDocument({
-      apiKey: c.env.GEMINI_API_KEY,
-      model: c.env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL,
+      ...config,
       kind,
       title: meta.label,
       template,
@@ -465,14 +453,9 @@ ai.post('/projects/:projectId/document-apply', async (c) => {
 // Phase 3: meeting notes and status reports become follow-up actions, risks
 // and decisions.
 ai.post('/projects/:projectId/follow-ups/extract', async (c) => {
-  if (!c.env.GEMINI_API_KEY) {
-    return c.json(
-      { error: 'ai_not_configured', message: 'AI follow-up extraction is not configured. Add GEMINI_API_KEY on the server.' },
-      503,
-    )
-  }
-
   const db = c.get('db')
+  const config = await resolveAiProvider(db, c.env)
+  if (!config) return c.json({ error: 'ai_not_configured', message: 'Configure an AI provider in Settings → AI before extracting follow-ups.' }, 503)
   const owner = c.get('user').sub
   const projectId = c.req.param('projectId')
   const project = await projectFor(db, owner, projectId)
@@ -487,8 +470,7 @@ ai.post('/projects/:projectId/follow-ups/extract', async (c) => {
   try {
     const source = await loadFollowUpSource(db, owner, projectId, meetingId, documentId)
     const result = await extractFollowUps({
-      apiKey: c.env.GEMINI_API_KEY,
-      model: c.env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL,
+      ...config,
       sourceLabel: source.label,
       sourceText: source.text,
     })

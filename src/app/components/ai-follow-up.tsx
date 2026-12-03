@@ -157,11 +157,11 @@ export function AiFollowUpDialog({
     >
       {!aiEnabled && (
         <div className="rounded-control border border-warning/30 bg-warning-soft p-3 text-[13px] leading-relaxed text-warning">
-          AI follow-ups are not configured. Add <span className="font-mono">GEMINI_API_KEY</span> to the server environment and restart the app.
+          AI follow-ups are not configured. Ask a workspace owner or admin to add a provider in Settings → Integrations.
         </div>
       )}
 
-      {busy && <p className="text-[13px] text-muted">Gemini is reading {source?.label ?? 'the source'}. This can take up to a minute.</p>}
+      {busy && <p className="text-[13px] text-muted">The configured AI provider is reading {source?.label ?? 'the source'}. This can take up to a minute.</p>}
       {error && <p className="rounded-control border border-danger/20 bg-danger-soft px-3 py-2 text-[12.5px] text-danger">{error}</p>}
 
       {result && (

@@ -1,6 +1,6 @@
-import { describe, expect, test } from 'vitest'
+import { describe, expect, test, vi } from 'vitest'
 
-import { parseAiJson, sanitizeAiImport, sanitizeFollowUp } from '../src/worker/ai'
+import { extractProjectImport, parseAiJson, sanitizeAiImport, sanitizeFollowUp } from '../src/worker/ai'
 
 describe('AI document import', () => {
   test('bounds fields and removes duplicate suggestions', () => {
@@ -96,5 +96,44 @@ describe('AI document import', () => {
       items: [],
       risks: [],
     })
+  })
+
+  test('sends pasted content to OpenRouter with structured output', async () => {
+    let requestBody: Record<string, unknown> | null = null
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+        requestBody = JSON.parse(String(init?.body)) as Record<string, unknown>
+        return new Response(
+          JSON.stringify({ choices: [{ message: { content: '{"summary":"Notes imported","items":[],"risks":[]}' } }] }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        )
+      }),
+    )
+
+    try {
+      const result = await extractProjectImport({
+        provider: 'openrouter',
+        apiKey: 'test-key',
+        model: 'openai/gpt-4o-mini',
+        fileName: 'Pasted notes',
+        content: 'The delivery team should prepare the project kickoff materials.',
+      })
+
+      expect(result.summary).toBe('Notes imported')
+      expect(requestBody).toMatchObject({
+        model: 'openai/gpt-4o-mini',
+        messages: [
+          { role: 'system' },
+          {
+            role: 'user',
+            content: expect.arrayContaining([expect.objectContaining({ type: 'text', text: expect.stringContaining('Pasted notes') })]),
+          },
+        ],
+        response_format: { type: 'json_schema' },
+      })
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })

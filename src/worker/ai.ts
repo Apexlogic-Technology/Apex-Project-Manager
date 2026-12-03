@@ -9,14 +9,13 @@ import type {
   Priority,
   RiskKind,
 } from '../shared/types'
+import type { AiProviderConfig } from './settings'
 
 const ITEM_TYPES = new Set<string>(['epic', 'story', 'task', 'bug'])
 const PRIORITIES = new Set<string>(['must', 'should', 'could', 'wont'])
 const RISK_KINDS = new Set<string>(['risk', 'issue'])
 const CONFIDENCE = new Set<string>(['high', 'medium', 'low'])
 const POINTS = new Set([0, 1, 2, 3, 5, 8, 13])
-
-export const DEFAULT_GEMINI_MODEL = 'gemini-3.8-flash'
 
 export class AiImportError extends Error {
   constructor(
@@ -50,10 +49,12 @@ type SourceDocument = {
   content: Uint8Array | string
 }
 
-function sourcePart(source: SourceDocument) {
+type PromptPart = { text: string } | { file: { fileName: string; content: Uint8Array } }
+
+function sourcePart(source: SourceDocument): PromptPart {
   return typeof source.content === 'string'
     ? { text: `DOCUMENT: ${source.fileName}\n\n${source.content}` }
-    : { inlineData: { mimeType: 'application/pdf', data: Buffer.from(source.content).toString('base64') } }
+    : { file: { fileName: source.fileName, content: source.content } }
 }
 
 function sanitizeItems(value: unknown) {
@@ -294,14 +295,17 @@ function payloadError(payload: unknown) {
   return typeof error.message === 'string' ? error.message : ''
 }
 
-async function generate(input: {
-  apiKey: string
-  model: string
+async function generateGemini(input: AiProviderConfig & {
   system: string
-  parts: unknown[]
+  parts: PromptPart[]
   schema?: object
 }): Promise<string> {
   const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(input.model)}:generateContent`
+  const requestParts = input.parts.map((part) =>
+    'file' in part
+      ? { inlineData: { mimeType: 'application/pdf', data: Buffer.from(part.file.content).toString('base64') } }
+      : part,
+  )
   const send = async (includeSchema: boolean) => {
     const generationConfig: Record<string, unknown> = {
       temperature: input.schema ? 0.2 : 0.35,
@@ -313,7 +317,7 @@ async function generate(input: {
       headers: { 'content-type': 'application/json', 'x-goog-api-key': input.apiKey },
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: input.system }] },
-        contents: [{ role: 'user', parts: input.parts }],
+        contents: [{ role: 'user', parts: requestParts }],
         generationConfig,
       }),
       signal: AbortSignal.timeout(75_000),
@@ -341,10 +345,10 @@ async function generate(input: {
       throw new AiImportError('Gemini is rate limiting requests. Try again shortly.', 429, 'ai_rate_limited')
     }
     if (result.response.status === 401 || result.response.status === 403) {
-      throw new AiImportError('Gemini rejected the API key. Check GEMINI_API_KEY on the server.', 502, 'ai_auth_failed')
+      throw new AiImportError('Gemini rejected the API key. Check the Gemini credentials in server settings.', 502, 'ai_auth_failed')
     }
     if (result.response.status === 404) {
-      throw new AiImportError('The Gemini model was not found. Check GEMINI_MODEL on the server.', 502, 'ai_model_not_found')
+      throw new AiImportError('The Gemini model was not found. Check the configured model ID.', 502, 'ai_model_not_found')
     }
     throw new AiImportError('Gemini could not complete this request. Try again or use a different document.', 502, 'ai_failed')
   }
@@ -369,13 +373,103 @@ async function generate(input: {
   return text
 }
 
+async function generateOpenRouter(input: AiProviderConfig & {
+  system: string
+  parts: PromptPart[]
+  schema?: object
+}): Promise<string> {
+  const content = input.parts.map((part) =>
+    'file' in part
+      ? {
+          type: 'file',
+          file: {
+            filename: part.file.fileName,
+            file_data: `data:application/pdf;base64,${Buffer.from(part.file.content).toString('base64')}`,
+          },
+        }
+      : { type: 'text', text: part.text },
+  )
+  const send = async (includeSchema: boolean) => {
+    const response = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${input.apiKey}`, 'content-type': 'application/json' },
+      body: JSON.stringify({
+        model: input.model,
+        messages: [
+          { role: 'system', content: input.system },
+          { role: 'user', content },
+        ],
+        temperature: input.schema ? 0.2 : 0.35,
+        ...(includeSchema && input.schema
+          ? {
+              response_format: {
+                type: 'json_schema',
+                json_schema: { name: 'project_response', strict: false, schema: input.schema },
+              },
+            }
+          : {}),
+        ...(input.parts.some((part) => 'file' in part)
+          ? { plugins: [{ id: 'file-parser', pdf: { engine: 'cloudflare-ai' } }] }
+          : {}),
+      }),
+      signal: AbortSignal.timeout(75_000),
+    })
+    const payload = (await response.json().catch(() => null)) as unknown
+    return { response, payload }
+  }
+
+  let result = await send(Boolean(input.schema))
+  if (
+    input.schema &&
+    !result.response.ok &&
+    result.response.status === 400 &&
+    /response.?format|json.?schema|structured.?output/i.test(payloadError(result.payload))
+  ) {
+    result = await send(false)
+  }
+
+  if (!result.response.ok) {
+    const detail = payloadError(result.payload)
+    console.error('OpenRouter request failed', result.response.status, detail)
+    if (result.response.status === 429 || result.response.status === 402) {
+      throw new AiImportError('OpenRouter is rate limiting this request or has insufficient credits. Check your account and try again.', 429, 'ai_rate_limited')
+    }
+    if (result.response.status === 401 || result.response.status === 403) {
+      throw new AiImportError('OpenRouter rejected the API key. Check the provider settings.', 502, 'ai_auth_failed')
+    }
+    if (result.response.status === 404) {
+      throw new AiImportError('The OpenRouter model was not found. Check the configured model ID.', 502, 'ai_model_not_found')
+    }
+    throw new AiImportError('OpenRouter could not complete this request. Check the model supports PDF input and try again.', 502, 'ai_failed')
+  }
+
+  const payload = asRecord(result.payload)
+  const choices = Array.isArray(payload.choices) ? payload.choices : []
+  const message = asRecord(asRecord(choices[0]).message)
+  const responseContent = message.content
+  const text =
+    typeof responseContent === 'string'
+      ? responseContent.trim()
+      : Array.isArray(responseContent)
+        ? responseContent.map((part) => asText(asRecord(part).text, 200_000)).filter(Boolean).join('\n')
+        : ''
+  if (!text) throw new AiImportError('OpenRouter returned an empty response. Try again.', 502, 'ai_empty_response')
+  return text
+}
+
+async function generate(input: AiProviderConfig & { system: string; parts: PromptPart[]; schema?: object }): Promise<string> {
+  return input.provider === 'openrouter' ? generateOpenRouter(input) : generateGemini(input)
+}
+
 export async function extractProjectImport(input: {
+  provider: AiProviderConfig['provider']
   apiKey: string
   model: string
   fileName: string
   content: Uint8Array | string
 }): Promise<AiImportResult> {
   const text = await generate({
+    provider: input.provider,
     apiKey: input.apiKey,
     model: input.model,
     system: IMPORT_SYSTEM_PROMPT,
@@ -387,18 +481,20 @@ export async function extractProjectImport(input: {
     parsed = parseAiJson(text)
   } catch (error) {
     if (error instanceof AiImportError) throw error
-    throw new AiImportError('Gemini returned a response that was not valid JSON. Try again.', 502, 'ai_invalid_response')
+    throw new AiImportError('The AI provider returned a response that was not valid JSON. Try again.', 502, 'ai_invalid_response')
   }
   return sanitizeAiImport(parsed)
 }
 
 export async function extractFollowUps(input: {
+  provider: AiProviderConfig['provider']
   apiKey: string
   model: string
   sourceLabel: string
   sourceText: string
 }): Promise<AiFollowUpResult> {
   const text = await generate({
+    provider: input.provider,
     apiKey: input.apiKey,
     model: input.model,
     system: FOLLOW_UP_SYSTEM_PROMPT,
@@ -410,12 +506,13 @@ export async function extractFollowUps(input: {
     parsed = parseAiJson(text)
   } catch (error) {
     if (error instanceof AiImportError) throw error
-    throw new AiImportError('Gemini returned a response that was not valid JSON. Try again.', 502, 'ai_invalid_response')
+    throw new AiImportError('The AI provider returned a response that was not valid JSON. Try again.', 502, 'ai_invalid_response')
   }
   return sanitizeFollowUp(parsed)
 }
 
 export async function draftProjectDocument(input: {
+  provider: AiProviderConfig['provider']
   apiKey: string
   model: string
   kind: string
@@ -423,7 +520,7 @@ export async function draftProjectDocument(input: {
   template: string
   source?: SourceDocument & { label: string }
 }): Promise<string> {
-  const parts: unknown[] = [
+  const parts: PromptPart[] = [
     { text: `DOCUMENT KIND: ${input.kind}\nTITLE: ${input.title}` },
     { text: `EXISTING TEMPLATE AND PROJECT DATA:\n\n${input.template}` },
   ]
@@ -437,12 +534,13 @@ export async function draftProjectDocument(input: {
     text: `Complete the template using the project data${input.source ? ' and the source document' : ''}. Preserve the headings and return the full Markdown document.`,
   })
   const text = await generate({
+    provider: input.provider,
     apiKey: input.apiKey,
     model: input.model,
     system: DOCUMENT_SYSTEM_PROMPT,
     parts,
   })
   const cleaned = text.trim().replace(/^```(?:markdown|md)?\s*/i, '').replace(/\s*```$/, '').trim()
-  if (!cleaned) throw new AiImportError('Gemini returned an empty document. Try again.', 502, 'ai_empty_response')
+  if (!cleaned) throw new AiImportError('The AI provider returned an empty document. Try again.', 502, 'ai_empty_response')
   return cleaned.slice(0, 40_000)
 }

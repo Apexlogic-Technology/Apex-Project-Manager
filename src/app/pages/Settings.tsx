@@ -1,6 +1,7 @@
-import { Download, Plus, Trash2, Users } from 'lucide-react'
+import { Archive, Building2, Download, PlugZap, Plus, Trash2, UserRound, Users } from 'lucide-react'
 import { useEffect, useState } from 'react'
 
+import { AiProviderSettings } from '../components/ai-provider-settings'
 import { BrandingSection, ClientOnboarding, EmailSection, GateDocumentsSection, PaymentsSection } from '../components/settings-sections'
 import { Avatar, Badge, Button, ConfirmDialog, Dialog, Field, Input, PageHeader, Select, useToast } from '../components/ui'
 import { api, useApiMutation, useClients, useMe, useMembers } from '../lib/api'
@@ -9,6 +10,7 @@ import { MEMBER_ROLES, type Member, type MemberRole } from '../../shared/types'
 export function Settings() {
   const { data: me } = useMe()
   const toast = useToast()
+  const [section, setSection] = useState<'account' | 'workspace' | 'integrations' | 'data'>('integrations')
   const [confirm, setConfirm] = useState<'reset' | 'clear' | null>(null)
   const [currentPassword, setCurrentPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
@@ -30,11 +32,50 @@ export function Settings() {
 
   if (!me) return null
 
-  return (
-    <div className="mx-auto max-w-[720px] p-5 sm:p-8">
-      <PageHeader title="Settings" />
+  const canManage = me.membership.role === 'owner' || me.membership.role === 'admin'
+  const sections = [
+    { key: 'account', label: 'Account', detail: 'Your sign-in', icon: UserRound },
+    { key: 'workspace', label: 'Workspace', detail: 'Team and identity', icon: Building2 },
+    { key: 'integrations', label: 'Integrations', detail: 'AI and services', icon: PlugZap },
+    { key: 'data', label: 'Data & exports', detail: 'Backups and files', icon: Archive },
+  ] as const
+  const activeSection = sections.find((item) => item.key === section) ?? sections[0]
 
-      <section className="mt-8">
+  return (
+    <div className="mx-auto max-w-[1120px] p-5 sm:p-8">
+      <PageHeader title="Settings" subtitle={`Tune ${me.workspace.name} and the tools connected to your delivery work.`} />
+
+      <div className="mt-7 grid items-start gap-5 lg:grid-cols-[220px,minmax(0,1fr)]">
+        <nav aria-label="Settings sections" className="flex gap-2 overflow-x-auto pb-1 lg:flex-col lg:overflow-visible">
+          {sections.map(({ key, label, detail, icon: Icon }) => (
+            <button
+              key={key}
+              type="button"
+              aria-current={section === key ? 'page' : undefined}
+              onClick={() => setSection(key)}
+              className={`flex min-w-[164px] items-center gap-3 rounded-card border px-3 py-3 text-left transition-colors lg:min-w-0 ${
+                section === key ? 'border-accent/30 bg-accent-soft/70 text-fg' : 'border-transparent text-muted hover:border-line hover:bg-surface'
+              }`}
+            >
+              <span className={`grid size-9 shrink-0 place-items-center rounded-control ${section === key ? 'bg-surface text-accent' : 'bg-surface-2'}`}>
+                <Icon className="size-4" />
+              </span>
+              <span className="min-w-0">
+                <span className="block text-[13px] font-semibold">{label}</span>
+                <span className="block truncate text-[11.5px] text-faint">{detail}</span>
+              </span>
+            </button>
+          ))}
+        </nav>
+
+        <main className="min-w-0 space-y-6 rounded-card border border-line bg-surface p-4 sm:p-6">
+          <div className="mb-5 border-b border-line pb-4">
+            <h2 className="text-[17px] font-semibold tracking-[-0.02em]">{activeSection.label}</h2>
+            <p className="mt-1 text-[12.5px] text-muted">{activeSection.detail}</p>
+          </div>
+
+      {section === 'account' && <>
+      <section>
         <h2 className="text-[14px] font-semibold">Account</h2>
         <div className="mt-3 flex items-center gap-4 rounded-card border border-line p-4">
           <Avatar name={me.user.name ?? me.user.email ?? 'You'} hue={210} src={me.user.picture} size={48} />
@@ -77,21 +118,56 @@ export function Settings() {
           </div>
         </form>
       </section>
+      </>}
 
-      <section className="mt-8">
-        <BrandingSection canManage={me.membership.role === 'owner' || me.membership.role === 'admin'} />
+      {section === 'workspace' && <>
+      <section>
+        <BrandingSection canManage={canManage} />
       </section>
 
-      <section className="mt-8">
+      <section>
         <GateDocumentsSection currentRole={me.membership.role} />
       </section>
 
-      <section className="mt-8">
+      <section>
         <TeamSection currentRole={me.membership.role} />
         <ClientOnboarding />
       </section>
 
-      <section className="mt-8">
+      <section>
+        <h2 className="text-[14px] font-semibold">How the workspace is organised</h2>
+        <ul className="mt-3 divide-y divide-line rounded-card border border-line text-[13px]">
+          {[
+            ['Clients', 'Who you deliver for. Projects, documents and risks roll up to a client.'],
+            ['Projects', 'One engagement: phase, commercial model, budget, product owner and delivery lead.'],
+            ['Delivery board', 'Every backlog item across projects, moving through Ready, In progress, Review and Done.'],
+            ['Documents', 'The lightweight paperwork each phase asks for. An admin chooses which documents gate a phase.'],
+            ['Risks & issues', 'One register for the portfolio with likelihood, impact and mitigation.'],
+          ].map(([label, detail]) => (
+            <li key={label} className="flex flex-col gap-0.5 px-4 py-3 sm:flex-row sm:gap-4">
+              <span className="w-[130px] shrink-0 font-medium">{label}</span>
+              <span className="text-muted">{detail}</span>
+            </li>
+          ))}
+        </ul>
+      </section>
+      </>}
+
+      {section === 'integrations' && <>
+      <section>
+        {canManage ? (
+          <AiProviderSettings canManage />
+        ) : (
+          <div className="rounded-card border border-line bg-bg/50 p-4">
+            <h3 className="text-[14px] font-semibold">AI provider</h3>
+            <p className="mt-1 text-[12.5px] leading-relaxed text-muted">
+              AI is {me.capabilities.ai ? 'configured' : 'not configured'} for this workspace. Only an owner or admin can view or change provider credentials.
+            </p>
+          </div>
+        )}
+      </section>
+
+      <section>
         <h2 className="text-[14px] font-semibold">Connections</h2>
         <ul className="mt-3 divide-y divide-line rounded-card border border-line">
           {[
@@ -99,7 +175,7 @@ export function Settings() {
             ['File storage', me.capabilities.files, 'Self-hosted ATTACHMENTS_DIR'],
             ['Password accounts', me.capabilities.auth === 'password', 'Provisioned server-side sessions'],
             ['Email notifications', me.capabilities.email, 'Email settings below, or SMTP_HOST and SMTP_FROM'],
-            ['AI document import', me.capabilities.ai, 'Gemini API via GEMINI_API_KEY'],
+            ['AI features', me.capabilities.ai, 'Pasted text, PDF extraction and document drafting'],
           ].map(([label, ok, detail]) => (
             <li key={label as string} className="flex h-13 items-center gap-3 px-4">
               <span className="min-w-0 flex-1">
@@ -114,41 +190,25 @@ export function Settings() {
         </ul>
       </section>
 
-      <section className="mt-8">
+      <section>
         <EmailSection currentRole={me.membership.role} />
       </section>
 
-      <section className="mt-8">
+      <section>
         <PaymentsSection currentRole={me.membership.role} />
       </section>
 
-      <section className="mt-8">
+      <section>
         <GitHubSection currentRole={me.membership.role} />
       </section>
+      </>}
 
-      <section className="mt-8">
+      {section === 'data' && <>
+      <section>
         <BackupSettings currentRole={me.membership.role} />
       </section>
 
-      <section className="mt-8">
-        <h2 className="text-[14px] font-semibold">How the workspace is organised</h2>
-        <ul className="mt-3 divide-y divide-line rounded-card border border-line text-[13px]">
-          {[
-            ['Clients', 'Who you deliver for. Projects, documents and risks roll up to a client.'],
-            ['Projects', 'One engagement: phase, commercial model, budget, product owner and delivery lead.'],
-            ['Delivery board', 'Every backlog item across projects, moving through Ready, In progress, Review and Done.'],
-            ['Documents', 'The lightweight paperwork each phase asks for. An admin chooses which of them gate a phase.'],
-            ['Risks & issues', 'One register for the portfolio with likelihood, impact and mitigation.'],
-          ].map(([label, detail]) => (
-            <li key={label} className="flex flex-col gap-0.5 px-4 py-3 sm:flex-row sm:gap-4">
-              <span className="w-[130px] shrink-0 font-medium">{label}</span>
-              <span className="text-muted">{detail}</span>
-            </li>
-          ))}
-        </ul>
-      </section>
-
-      <section className="mt-8">
+      <section>
         <h2 className="text-[14px] font-semibold">Export</h2>
         <p className="mt-1 text-[12.5px] text-muted">Download everything as a structured bundle, or take the registers as CSV for a spreadsheet or an auditor.</p>
         <ul className="mt-3 divide-y divide-line rounded-card border border-line">
@@ -174,7 +234,7 @@ export function Settings() {
         </ul>
       </section>
 
-      <section className="mt-8">
+      <section>
         <h2 className="text-[14px] font-semibold">Data</h2>
         <div className="mt-3 divide-y divide-line rounded-card border border-line">
           <div className="flex items-center gap-3 p-4">
@@ -195,9 +255,13 @@ export function Settings() {
           </div>
         </div>
       </section>
+      </>}
 
+        </main>
+      </div>
       <ConfirmDialog
-        open={confirm === 'reset'}        onClose={() => setConfirm(null)}
+        open={confirm === 'reset'}
+        onClose={() => setConfirm(null)}
         onConfirm={() => reset.mutate(undefined)}
         loading={reset.isPending}
         title="Restore sample engagements?"

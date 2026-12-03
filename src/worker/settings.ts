@@ -62,6 +62,100 @@ const portOf = (value: string | undefined) => {
 const secureOf = (value: string | undefined, port: number): SmtpConfig['secure'] =>
   value === 'on' || value === 'starttls' || value === 'off' ? value : port === 465 ? 'on' : 'starttls'
 
+export type AiProvider = 'gemini' | 'openrouter'
+export type AiProviderConfig = { provider: AiProvider; apiKey: string; model: string }
+
+const AI_KEYS = ['ai_provider', 'ai_model', 'openrouter_api_key'] as const
+const AI_KEY_CONTEXT = 'delivery-studio-ai-v1'
+export const DEFAULT_OPENROUTER_MODEL = 'openai/gpt-4o-mini'
+export const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash'
+
+function isAiProvider(value: string | undefined): value is AiProvider {
+  return value === 'gemini' || value === 'openrouter'
+}
+
+async function loadAiSettings(db: Database, env: Env) {
+  const values = await readSettings(db, AI_KEYS)
+  const requestedProvider = env.AI_PROVIDER?.trim().toLowerCase() || values.ai_provider
+  const provider: AiProvider = isAiProvider(requestedProvider)
+    ? requestedProvider
+    : env.OPENROUTER_API_KEY
+      ? 'openrouter'
+      : env.GEMINI_API_KEY
+        ? 'gemini'
+        : 'openrouter'
+  let savedKey = ''
+  if (values.openrouter_api_key) {
+    try {
+      savedKey = decryptSetting(values.openrouter_api_key, env.SESSION_SECRET, AI_KEY_CONTEXT)
+    } catch (error) {
+      console.error('settings', error instanceof Error ? error.message : error)
+    }
+  }
+  const apiKey =
+    provider === 'gemini'
+      ? env.GEMINI_API_KEY?.trim() ?? ''
+      : env.OPENROUTER_API_KEY?.trim() || savedKey
+  const model =
+    (provider === 'gemini' ? env.GEMINI_MODEL : env.OPENROUTER_MODEL)?.trim() ||
+    values.ai_model?.trim() ||
+    (provider === 'gemini' ? DEFAULT_GEMINI_MODEL : DEFAULT_OPENROUTER_MODEL)
+  const source = apiKey ? (provider === 'openrouter' && !env.OPENROUTER_API_KEY?.trim() ? 'saved' : 'environment') : 'none'
+  return { provider, apiKey, model, source, values }
+}
+
+export async function resolveAiProvider(db: Database, env: Env): Promise<AiProviderConfig | null> {
+  const config = await loadAiSettings(db, env)
+  return config.apiKey ? { provider: config.provider, apiKey: config.apiKey, model: config.model } : null
+}
+
+export async function aiSettingsView(db: Database, env: Env) {
+  const config = await loadAiSettings(db, env)
+  return {
+    provider: config.provider,
+    model: config.model,
+    configured: Boolean(config.apiKey),
+    source: config.source as 'environment' | 'saved' | 'none',
+    hasApiKey: Boolean(config.apiKey),
+    providerLocked: Boolean(env.AI_PROVIDER),
+    modelLocked: Boolean(config.provider === 'gemini' ? env.GEMINI_MODEL : env.OPENROUTER_MODEL),
+    keyLocked: Boolean(config.provider === 'gemini' ? env.GEMINI_API_KEY : env.OPENROUTER_API_KEY),
+    openrouterModelLocked: Boolean(env.OPENROUTER_MODEL),
+    geminiModelLocked: Boolean(env.GEMINI_MODEL),
+    openrouterKeyLocked: Boolean(env.OPENROUTER_API_KEY),
+    geminiKeyLocked: Boolean(env.GEMINI_API_KEY),
+  }
+}
+
+export async function saveAiSettings(
+  db: Database,
+  env: Env,
+  input: { provider?: unknown; model?: unknown; apiKey?: unknown },
+): Promise<void> {
+  const provider = typeof input.provider === 'string' ? input.provider : ''
+  if (!isAiProvider(provider)) throw new Error('Choose Gemini or OpenRouter.')
+  if (env.AI_PROVIDER && env.AI_PROVIDER.trim().toLowerCase() !== provider) {
+    throw new Error('AI_PROVIDER is set in the server environment and takes precedence.')
+  }
+  const model = typeof input.model === 'string' ? input.model.trim().slice(0, 160) : ''
+  if (!model) throw new Error('Enter a model ID.')
+  const apiKey = typeof input.apiKey === 'string' ? input.apiKey.trim().slice(0, 2048) : ''
+  if (apiKey && provider !== 'openrouter') throw new Error('Gemini keys must be configured on the server with GEMINI_API_KEY.')
+  if (apiKey && provider === 'openrouter' && env.OPENROUTER_API_KEY?.trim()) {
+    throw new Error('OPENROUTER_API_KEY is set in the server environment, which takes precedence.')
+  }
+  const timestamp = Date.now()
+  await writeSetting(db, 'ai_provider', provider, timestamp)
+  await writeSetting(db, 'ai_model', model, timestamp)
+  if (apiKey) {
+    await writeSetting(db, 'openrouter_api_key', encryptSetting(apiKey, env.SESSION_SECRET, AI_KEY_CONTEXT), timestamp)
+  }
+}
+
+export async function clearAiSettings(db: Database): Promise<void> {
+  await db.prepare(`DELETE FROM app_settings WHERE key IN (?, ?, ?)`).bind(...AI_KEYS).run()
+}
+
 /** The relay saved in Settings, if one is complete enough to send with. */
 export async function storedSmtp(db: Database, env: Env): Promise<SmtpConfig | null> {
   const values = await readSettings(db, EMAIL_KEYS)

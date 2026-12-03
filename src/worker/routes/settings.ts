@@ -4,7 +4,18 @@ import { canManageMembers } from '../access'
 import { privateJson } from '../auth'
 import type { AppContext } from '../env'
 import { sendTestEmail } from '../notify'
-import { brandingFor, clearPaystack, clearSmtp, emailSettingsView, paymentSettingsView, savePaystack, saveSmtp } from '../settings'
+import {
+  aiSettingsView,
+  brandingFor,
+  clearAiSettings,
+  clearPaystack,
+  clearSmtp,
+  emailSettingsView,
+  paymentSettingsView,
+  saveAiSettings,
+  savePaystack,
+  saveSmtp,
+} from '../settings'
 
 // Branding and email settings. Both are workspace-wide, so only an owner or an
 // admin can change them; the logo itself is readable by client accounts so the
@@ -136,6 +147,28 @@ settings.delete('/settings/payments', async (c) => {
   if (!manager(c)) return c.json({ error: 'Only an owner or admin can change payment settings.' }, 403)
   await clearPaystack(c.get('db'))
   return privateJson(c, await paymentSettingsView(c.get('db'), c.env))
+})
+
+settings.get('/settings/ai', async (c) => {
+  if (!manager(c)) return c.json({ error: 'Only an owner or admin can view AI settings.' }, 403)
+  return privateJson(c, await aiSettingsView(c.get('db'), c.env))
+})
+
+settings.put('/settings/ai', async (c) => {
+  if (!manager(c)) return c.json({ error: 'Only an owner or admin can change AI settings.' }, 403)
+  const input = await c.req.json<{ provider?: unknown; model?: unknown; apiKey?: unknown }>()
+  try {
+    await saveAiSettings(c.get('db'), c.env, input)
+  } catch (error) {
+    return c.json({ error: error instanceof Error ? error.message : 'Could not save AI settings.' }, 400)
+  }
+  return privateJson(c, await aiSettingsView(c.get('db'), c.env))
+})
+
+settings.delete('/settings/ai', async (c) => {
+  if (!manager(c)) return c.json({ error: 'Only an owner or admin can change AI settings.' }, 403)
+  await clearAiSettings(c.get('db'))
+  return privateJson(c, await aiSettingsView(c.get('db'), c.env))
 })
 
 settings.post('/settings/email/test', async (c) => {

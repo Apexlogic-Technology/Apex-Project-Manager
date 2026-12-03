@@ -171,7 +171,7 @@ export function AiImportDialog({
     >
       {!aiEnabled && (
         <div className="mb-4 rounded-control border border-warning/30 bg-warning-soft p-3 text-[13px] leading-relaxed text-warning">
-          AI import is not configured. Add <span className="font-mono">GEMINI_API_KEY</span> to the server environment and restart the app.
+          AI import is not configured. Ask a workspace owner or admin to add a provider in Settings → Integrations.
         </div>
       )}
 
@@ -218,7 +218,7 @@ export function AiImportDialog({
               />
               <span className="text-[11.5px] text-faint">
                 {notes.length.toLocaleString()} / {MAX_NOTES.toLocaleString()} characters. Plain text is enough; headings and speaker names help
-                Gemini attribute each item.
+                the provider attribute each item.
               </span>
             </label>
           )}
@@ -252,7 +252,7 @@ export function AiImportDialog({
                 )}
               </div>
               <p className="mt-2 text-[12.5px] leading-relaxed text-muted">
-                PDF preserves tables and page layout best. Save Word documents as PDF first. The file is sent to Google Gemini for extraction; the API
+                PDF preserves tables and page layout best. Save Word documents as PDF first. The file is sent to the configured AI provider; its API
                 key stays on the server.
               </p>
             </div>
@@ -291,7 +291,7 @@ export function AiImportDialog({
               Review before adding
             </span>
             <p className="mt-1">
-              Gemini proposes items and risks with a source reference. Nothing is added, signed or sent to a client until you select it and press Add
+              AI proposes items and risks with a source reference. Nothing is added, signed or sent to a client until you select it and press Add
               selected.
             </p>
           </div>
@@ -399,7 +399,7 @@ export function AiImportDialog({
         </div>
       )}
 
-      {busy && <p className="mt-4 text-[12.5px] text-muted">Gemini is reading the source. This can take up to a minute.</p>}
+      {busy && <p className="mt-4 text-[12.5px] text-muted">The configured AI provider is reading the source. This can take up to a minute.</p>}
     </Dialog>
   )
 }

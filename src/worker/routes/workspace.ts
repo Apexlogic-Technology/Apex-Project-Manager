@@ -7,7 +7,7 @@ import type { AppContext, Database, Identity } from '../env'
 import { emailEnabled } from '../notify'
 import { addDays, monthlyCents } from '../recurrence'
 import { unreadThreads } from './messages'
-import { brandingFor, gateDocumentsFor, saveGateDocuments } from '../settings'
+import { brandingFor, gateDocumentsFor, resolveAiProvider, saveGateDocuments } from '../settings'
 import { clearWorkspace, seedWorkspace } from '../seed'
 import { PROJECT_PHASES, type ActivityEntry, type Me, type NotificationItem, type Overview } from '../../shared/types'
 
@@ -97,7 +97,7 @@ workspace.get('/me', async (c) => {
       files: Boolean(c.env.ATTACHMENTS_DIR),
       auth: 'password',
       email: await emailEnabled(c.env, db),
-      ai: Boolean(c.env.GEMINI_API_KEY),
+      ai: Boolean(await resolveAiProvider(db, c.env)),
     },
     branding: { tagline: branding.tagline, logoUrl: branding.logoUrl },
     gateDocuments: await gateDocumentsFor(db),

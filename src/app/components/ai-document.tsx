@@ -117,7 +117,7 @@ export function AiDocumentDialog({
     >
       {!aiEnabled && (
         <div className="mb-4 rounded-control border border-warning/30 bg-warning-soft p-3 text-[13px] leading-relaxed text-warning">
-          AI drafting is not configured. Add <span className="font-mono">GEMINI_API_KEY</span> to the server environment and restart the app.
+          AI drafting is not configured. Ask a workspace owner or admin to add a provider in Settings → Integrations.
         </div>
       )}
 
@@ -170,7 +170,7 @@ export function AiDocumentDialog({
               Template first, AI second
             </span>
             <p className="mt-1">
-              Gemini receives the document your app already generates and fills the gaps from the source. It does not replace the template with a
+              The configured provider receives the document your app already generates and fills the gaps from the source. It does not replace the template with a
               free-form contract, and nothing is signed or sent to the client.
             </p>
           </div>
@@ -217,7 +217,7 @@ export function AiDocumentDialog({
       )}
 
       {error && <p className="mt-4 rounded-control border border-danger/20 bg-danger-soft px-3 py-2 text-[12.5px] text-danger">{error}</p>}
-      {busy && <p className="mt-4 text-[12.5px] text-muted">Gemini is completing the template. This can take up to a minute.</p>}
+      {busy && <p className="mt-4 text-[12.5px] text-muted">The configured AI provider is completing the template. This can take up to a minute.</p>}
     </Dialog>
   )
 }
