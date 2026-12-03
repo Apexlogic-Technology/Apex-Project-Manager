@@ -98,6 +98,7 @@ export function AiImportDialog({
         method: 'POST',
         json: payload,
       })
+      if (!response?.result) throw new Error('The server returned no suggestions. Try again.')
       setResult(response.result)
       setSourceName(response.source.name)
       setSelectedItems(new Set(response.result.items.map((_, index) => index)))
@@ -171,6 +172,18 @@ export function AiImportDialog({
       {!aiEnabled && (
         <div className="mb-4 rounded-control border border-warning/30 bg-warning-soft p-3 text-[13px] leading-relaxed text-warning">
           AI import is not configured. Add <span className="font-mono">GEMINI_API_KEY</span> to the server environment and restart the app.
+        </div>
+      )}
+
+      {/* Pinned to the top of the scrolling body so a failure is never left
+          below the fold, where it looks like nothing happened. */}
+      {error && (
+        <div
+          role="alert"
+          aria-live="assertive"
+          className="sticky top-0 z-10 mb-4 rounded-control border border-danger/25 bg-danger-soft px-3 py-2 text-[12.5px] leading-relaxed text-danger"
+        >
+          {error}
         </div>
       )}
 
@@ -386,7 +399,6 @@ export function AiImportDialog({
         </div>
       )}
 
-      {error && <p className="mt-4 rounded-control border border-danger/20 bg-danger-soft px-3 py-2 text-[12.5px] text-danger">{error}</p>}
       {busy && <p className="mt-4 text-[12.5px] text-muted">Gemini is reading the source. This can take up to a minute.</p>}
     </Dialog>
   )

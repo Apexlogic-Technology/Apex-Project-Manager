@@ -41,6 +41,9 @@ function titleKey(value: string) {
 
 function aiFailure(c: Context<AppContext>, error: unknown, fallback: string) {
   if (error instanceof AiImportError) {
+    // Log the cause too: the browser only shows a short message, and an
+    // unlogged 502 is hard to diagnose from the app logs.
+    console.error('AI request failed', error.code, error.status, error.message)
     return c.json({ error: error.code, message: error.message }, error.status as 502)
   }
   console.error(error)
