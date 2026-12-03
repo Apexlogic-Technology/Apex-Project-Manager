@@ -123,7 +123,7 @@ the client portal.
 
 ## AI document import and preparation
 
-A project can turn a PDF, text, Markdown, CSV or JSON file into a reviewed board import. Set `GEMINI_API_KEY` in the server environment and optionally `GEMINI_MODEL` (the default is a current Flash-class model). Open a project, choose **Import doc**, upload a file or pick an existing project attachment, and review the proposed backlog items and risks. Nothing is written until **Add selected** is pressed.
+A project can turn a PDF, text, Markdown, CSV or JSON file — or notes you paste — into a reviewed board import. Set `GEMINI_API_KEY` in the server environment and optionally `GEMINI_MODEL` (the default is a current Flash-class model). Open a project, choose **Import doc**, then paste meeting minutes, an email thread or a requirements list, or upload a file or pick an existing project attachment. Review the proposed backlog items and risks; nothing is written until **Add selected** is pressed.
 
 PDF preserves tables and page layout and is the recommended format. Word documents must be saved as PDF before upload. The server sends the document to Google Gemini; the key never reaches the browser. Use a paid Gemini API project for client material and check Google's current data-use terms before sending contracts. The import is a drafting aid: review every item against the source, and never treat a generated item as a signed or approved commitment.
 

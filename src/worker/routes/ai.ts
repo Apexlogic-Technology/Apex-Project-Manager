@@ -22,6 +22,8 @@ import { DOC_KINDS, docMeta, type AiDecision, type AiImportItem, type AiImportRi
 export const ai = new Hono<AppContext>()
 
 const MAX_BYTES = 10 * 1024 * 1024
+const MIN_PASTED_NOTES = 40
+const MAX_PASTED_NOTES = 200_000
 const MAX_DOCUMENT_BODY = 40_000
 const TEXT_MIME = new Set(['application/json', 'application/xml', 'text/csv', 'text/html', 'text/markdown', 'text/plain'])
 const KINDS = new Set(DOC_KINDS.map((kind) => kind.key))
@@ -268,7 +270,8 @@ async function appendDecisions(
   return { added: decisions.length, skipped: 0, issue: null, documentId: existing.id }
 }
 
-// Phase 1: extract board items and risks from a project attachment.
+// Phase 1: extract board items and risks from a project attachment or from
+// notes the user pastes in.
 ai.post('/projects/:projectId/extract', async (c) => {
   if (!c.env.GEMINI_API_KEY) {
     return c.json(
@@ -276,31 +279,45 @@ ai.post('/projects/:projectId/extract', async (c) => {
       503,
     )
   }
-  if (!c.env.ATTACHMENTS_DIR) {
-    return c.json({ error: 'storage_missing', message: 'ATTACHMENTS_DIR is not configured.' }, 503)
-  }
-
   const db = c.get('db')
   const owner = c.get('user').sub
   const projectId = c.req.param('projectId')
   const project = await projectFor(db, owner, projectId)
   if (!project) return c.json({ error: 'Project not found.' }, 404)
 
-  const input = await c.req.json<{ attachmentId?: unknown }>().catch(() => ({ attachmentId: undefined }))
+  const input = await c.req
+    .json<{ attachmentId?: unknown; text?: unknown }>()
+    .catch(() => ({}) as { attachmentId?: unknown; text?: unknown })
+  const notes = typeof input.text === 'string' ? input.text.trim() : ''
   const attachmentId = typeof input.attachmentId === 'string' ? input.attachmentId : ''
-  if (!attachmentId) return c.json({ error: 'Choose a document to analyse.' }, 400)
+  if (!notes && !attachmentId) return c.json({ error: 'Paste your notes or choose a document to analyse.' }, 400)
+  if (notes && notes.length < MIN_PASTED_NOTES) return c.json({ error: 'Paste at least a few lines of notes.' }, 400)
+  if (notes.length > MAX_PASTED_NOTES) {
+    return c.json({ error: `Pasted notes are limited to ${MAX_PASTED_NOTES.toLocaleString()} characters.` }, 400)
+  }
 
   try {
-    const attachment = await loadAttachmentSource(c.env.ATTACHMENTS_DIR, db, owner, projectId, attachmentId)
+    // Pasted notes go straight to Gemini, so attachment storage is only needed
+    // for the file path.
+    let source: { id: string; name: string; content: Uint8Array | string }
+    if (notes) {
+      source = { id: 'pasted-notes', name: 'Pasted notes', content: notes }
+    } else {
+      if (!c.env.ATTACHMENTS_DIR) {
+        return c.json({ error: 'storage_missing', message: 'ATTACHMENTS_DIR is not configured.' }, 503)
+      }
+      const attachment = await loadAttachmentSource(c.env.ATTACHMENTS_DIR, db, owner, projectId, attachmentId)
+      source = { id: attachment.id, name: attachment.name, content: attachment.content }
+    }
     const result = await extractProjectImport({
       apiKey: c.env.GEMINI_API_KEY,
       model: c.env.GEMINI_MODEL || DEFAULT_GEMINI_MODEL,
-      fileName: attachment.name,
-      content: attachment.content,
+      fileName: source.name,
+      content: source.content,
     })
     return privateJson(c, {
       result,
-      source: { attachmentId: attachment.id, name: attachment.name },
+      source: { attachmentId: source.id, name: source.name },
     })
   } catch (error) {
     return aiFailure(c, error, 'Could not analyse the document.')

@@ -14,11 +14,13 @@ import {
   type AiImportRisk,
   type Attachment,
 } from '../../shared/types'
-import { Badge, Button, Checkbox, Dialog, useToast } from './ui'
+import { Badge, Button, Checkbox, Dialog, Textarea, useToast } from './ui'
 
 const typeTone = { epic: 'accent', story: 'info', task: 'neutral', bug: 'danger' } as const
 const priorityTone = { must: 'warning', should: 'info', could: 'neutral', wont: 'neutral' } as const
 const confidenceTone = { high: 'success', medium: 'warning', low: 'neutral' } as const
+const MIN_NOTES = 40
+const MAX_NOTES = 200_000
 
 const typeLabel = (type: AiImportItem['type']) => ITEM_TYPES.find((entry) => entry.key === type)?.label ?? type
 const priorityLabel = (priority: AiImportItem['priority']) => PRIORITIES.find((entry) => entry.key === priority)?.label ?? priority
@@ -41,6 +43,8 @@ export function AiImportDialog({
   const toast = useToast()
   const invalidate = useInvalidate()
   const inputRef = useRef<HTMLInputElement>(null)
+  const [mode, setMode] = useState<'paste' | 'file'>('paste')
+  const [notes, setNotes] = useState('')
   const [file, setFile] = useState<File | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [result, setResult] = useState<AiImportResult | null>(null)
@@ -53,6 +57,8 @@ export function AiImportDialog({
 
   useEffect(() => {
     if (open) return
+    setMode('paste')
+    setNotes('')
     setFile(null)
     setSelectedId(null)
     setResult(null)
@@ -63,6 +69,8 @@ export function AiImportDialog({
   }, [open])
 
   const usable = attachments.filter(isAiSource)
+  const trimmedNotes = notes.trim()
+  const ready = mode === 'paste' ? trimmedNotes.length >= MIN_NOTES : Boolean(file || selectedId)
   const allItems = result ? result.items.length > 0 && selectedItems.size === result.items.length : false
   const allRisks = result ? result.risks.length > 0 && selectedRisks.size === result.risks.length : false
 
@@ -70,18 +78,25 @@ export function AiImportDialog({
     setError(null)
     setBusy(true)
     try {
-      let attachmentId = selectedId
-      if (file) {
-        const uploaded = await uploadAttachment(file, { projectId })
-        attachmentId = uploaded.id
-        setSelectedId(uploaded.id)
-        setFile(null)
-        await invalidate('project')
+      let payload: { attachmentId: string } | { text: string }
+      if (mode === 'paste') {
+        if (trimmedNotes.length < MIN_NOTES) throw new Error('Paste at least a few lines of notes first.')
+        payload = { text: trimmedNotes }
+      } else {
+        let attachmentId = selectedId
+        if (file) {
+          const uploaded = await uploadAttachment(file, { projectId })
+          attachmentId = uploaded.id
+          setSelectedId(uploaded.id)
+          setFile(null)
+          await invalidate('project')
+        }
+        if (!attachmentId) throw new Error('Choose a PDF or text file first.')
+        payload = { attachmentId }
       }
-      if (!attachmentId) throw new Error('Choose a PDF or text file first.')
       const response = await api<{ result: AiImportResult; source: { name: string } }>(`/ai/projects/${projectId}/extract`, {
         method: 'POST',
-        json: { attachmentId },
+        json: payload,
       })
       setResult(response.result)
       setSourceName(response.source.name)
@@ -132,8 +147,8 @@ export function AiImportDialog({
     <Dialog
       open={open}
       onClose={onClose}
-      title="Import from document"
-      description={`Extract board items and risks for ${projectName} from a project document.`}
+      title="Import from a document or notes"
+      description={`Extract board items and risks for ${projectName} from a project document or notes you paste.`}
       width={780}
       footer={
         result ? (
@@ -146,8 +161,8 @@ export function AiImportDialog({
         ) : (
           <>
             <Button onClick={onClose}>Cancel</Button>
-            <Button variant="primary" onClick={analyse} loading={busy} disabled={!aiEnabled || (!file && !selectedId)}>
-              {busy ? 'Reading document' : 'Analyse document'}
+            <Button variant="primary" onClick={analyse} loading={busy} disabled={!aiEnabled || !ready}>
+              {busy ? 'Reading source' : 'Analyse source'}
             </Button>
           </>
         )
@@ -161,40 +176,76 @@ export function AiImportDialog({
 
       {!result && (
         <div className="flex flex-col gap-5">
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <input
-                ref={inputRef}
-                type="file"
-                className="hidden"
-                tabIndex={-1}
-                accept=".pdf,.txt,.md,.csv,.json,application/pdf,text/plain"
-                onChange={(event) => {
-                  const next = event.target.files?.[0] ?? null
-                  setFile(next)
-                  if (next) setSelectedId(null)
-                  event.target.value = ''
-                }}
-              />
-              <Button onClick={() => inputRef.current?.click()} disabled={!aiEnabled}>
-                <Upload />
-                Choose PDF or text file
-              </Button>
-              {file && (
-                <span className="inline-flex min-w-0 items-center gap-1.5 text-[12.5px] text-muted">
-                  <FileText className="size-3.5 shrink-0" />
-                  <span className="truncate">{file.name}</span>
-                  <span className="shrink-0 text-faint">{fileSize(file.size)}</span>
-                </span>
-              )}
-            </div>
-            <p className="mt-2 text-[12.5px] leading-relaxed text-muted">
-              PDF preserves tables and page layout best. Save Word documents as PDF first. The file is sent to Google Gemini for extraction; the API
-              key stays on the server.
-            </p>
+          <div className="inline-flex w-fit rounded-full border border-line p-0.5 text-[12.5px]">
+            <button
+              type="button"
+              onClick={() => setMode('paste')}
+              className={cx('rounded-full px-3 py-1.5 transition-colors', mode === 'paste' ? 'bg-accent text-white' : 'text-muted hover:text-fg')}
+            >
+              Paste notes
+            </button>
+            <button
+              type="button"
+              onClick={() => setMode('file')}
+              className={cx('rounded-full px-3 py-1.5 transition-colors', mode === 'file' ? 'bg-accent text-white' : 'text-muted hover:text-fg')}
+            >
+              Upload file
+            </button>
           </div>
 
-          {usable.length > 0 && (
+          {mode === 'paste' && (
+            <label className="flex flex-col gap-1.5">
+              <span className="text-[13px] font-medium">Your notes</span>
+              <Textarea
+                value={notes}
+                onChange={(event) => setNotes(event.target.value)}
+                maxLength={MAX_NOTES}
+                placeholder="Paste meeting minutes, an email thread, a status update, a requirements list or notes from a call…"
+                className="min-h-[220px] text-[13px] leading-relaxed"
+              />
+              <span className="text-[11.5px] text-faint">
+                {notes.length.toLocaleString()} / {MAX_NOTES.toLocaleString()} characters. Plain text is enough; headings and speaker names help
+                Gemini attribute each item.
+              </span>
+            </label>
+          )}
+
+          {mode === 'file' && (
+            <div>
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  ref={inputRef}
+                  type="file"
+                  className="hidden"
+                  tabIndex={-1}
+                  accept=".pdf,.txt,.md,.csv,.json,application/pdf,text/plain"
+                  onChange={(event) => {
+                    const next = event.target.files?.[0] ?? null
+                    setFile(next)
+                    if (next) setSelectedId(null)
+                    event.target.value = ''
+                  }}
+                />
+                <Button onClick={() => inputRef.current?.click()} disabled={!aiEnabled}>
+                  <Upload />
+                  Choose PDF or text file
+                </Button>
+                {file && (
+                  <span className="inline-flex min-w-0 items-center gap-1.5 text-[12.5px] text-muted">
+                    <FileText className="size-3.5 shrink-0" />
+                    <span className="truncate">{file.name}</span>
+                    <span className="shrink-0 text-faint">{fileSize(file.size)}</span>
+                  </span>
+                )}
+              </div>
+              <p className="mt-2 text-[12.5px] leading-relaxed text-muted">
+                PDF preserves tables and page layout best. Save Word documents as PDF first. The file is sent to Google Gemini for extraction; the API
+                key stays on the server.
+              </p>
+            </div>
+          )}
+
+          {mode === 'file' && usable.length > 0 && (
             <div>
               <p className="text-[12.5px] font-medium text-muted">Or use a file already attached to this project</p>
               <ul className="mt-2 flex flex-col gap-1.5">
@@ -336,7 +387,7 @@ export function AiImportDialog({
       )}
 
       {error && <p className="mt-4 rounded-control border border-danger/20 bg-danger-soft px-3 py-2 text-[12.5px] text-danger">{error}</p>}
-      {busy && <p className="mt-4 text-[12.5px] text-muted">Gemini is reading the document. This can take up to a minute.</p>}
+      {busy && <p className="mt-4 text-[12.5px] text-muted">Gemini is reading the source. This can take up to a minute.</p>}
     </Dialog>
   )
 }
