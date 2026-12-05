@@ -1,4 +1,5 @@
 import { Archive, Building2, Download, PlugZap, Plus, Trash2, UserRound, Users } from 'lucide-react'
+import { AnimatePresence, motion } from 'motion/react'
 import { useEffect, useState } from 'react'
 
 import { AiProviderSettings } from '../components/ai-provider-settings'
@@ -7,10 +8,51 @@ import { Avatar, Badge, Button, ConfirmDialog, Dialog, Field, Input, PageHeader,
 import { api, useApiMutation, useClients, useMe, useMembers } from '../lib/api'
 import { MEMBER_ROLES, type Member, type MemberRole } from '../../shared/types'
 
+type SettingsSection = 'account' | 'workspace' | 'integrations' | 'data'
+
+const SETTINGS_SECTIONS = [
+  {
+    key: 'account',
+    group: 'PERSONAL',
+    label: 'Account',
+    shortLabel: 'Account',
+    detail: 'Profile & sign-in',
+    description: 'Manage your profile, password and access to this account.',
+    icon: UserRound,
+  },
+  {
+    key: 'workspace',
+    group: 'WORKSPACE',
+    label: 'Workspace',
+    shortLabel: 'Workspace',
+    detail: 'Team, brand & access',
+    description: 'Shape your workspace identity, team access and delivery rules.',
+    icon: Building2,
+  },
+  {
+    key: 'integrations',
+    group: 'WORKSPACE',
+    label: 'Integrations',
+    shortLabel: 'Connect',
+    detail: 'AI & connected tools',
+    description: 'Connect AI, email, payments and developer tools to your workflow.',
+    icon: PlugZap,
+  },
+  {
+    key: 'data',
+    group: 'ADMINISTRATION',
+    label: 'Data & exports',
+    shortLabel: 'Data',
+    detail: 'Backups & portability',
+    description: 'Control backups, export workspace records and manage portfolio data.',
+    icon: Archive,
+  },
+] as const
+
 export function Settings() {
   const { data: me } = useMe()
   const toast = useToast()
-  const [section, setSection] = useState<'account' | 'workspace' | 'integrations' | 'data'>('integrations')
+  const [section, setSection] = useState<SettingsSection>('integrations')
   const [confirm, setConfirm] = useState<'reset' | 'clear' | null>(null)
   const [currentPassword, setCurrentPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
@@ -33,50 +75,70 @@ export function Settings() {
   if (!me) return null
 
   const canManage = me.membership.role === 'owner' || me.membership.role === 'admin'
-  const sections = [
-    { key: 'account', label: 'Account', detail: 'Your sign-in', icon: UserRound },
-    { key: 'workspace', label: 'Workspace', detail: 'Team and identity', icon: Building2 },
-    { key: 'integrations', label: 'Integrations', detail: 'AI and services', icon: PlugZap },
-    { key: 'data', label: 'Data & exports', detail: 'Backups and files', icon: Archive },
-  ] as const
-  const activeSection = sections.find((item) => item.key === section) ?? sections[0]
+  const activeSection = SETTINGS_SECTIONS.find((item) => item.key === section) ?? SETTINGS_SECTIONS[0]
 
   return (
-    <div className="mx-auto max-w-[1120px] p-5 sm:p-8">
-      <PageHeader title="Settings" subtitle={`Tune ${me.workspace.name} and the tools connected to your delivery work.`} />
+    <div className="mx-auto max-w-[1240px] p-5 sm:p-8">
+      <PageHeader title="Settings" subtitle={`Manage ${me.workspace.name}, your account and connected tools.`} />
 
-      <div className="mt-7 grid items-start gap-5 lg:grid-cols-[220px,minmax(0,1fr)]">
-        <nav aria-label="Settings sections" className="flex gap-2 overflow-x-auto pb-1 lg:flex-col lg:overflow-visible">
-          {sections.map(({ key, label, detail, icon: Icon }) => (
-            <button
-              key={key}
-              type="button"
-              aria-current={section === key ? 'page' : undefined}
-              onClick={() => setSection(key)}
-              className={`flex min-w-[164px] items-center gap-3 rounded-card border px-3 py-3 text-left transition-colors lg:min-w-0 ${
-                section === key ? 'border-accent/30 bg-accent-soft/70 text-fg' : 'border-transparent text-muted hover:border-line hover:bg-surface'
-              }`}
-            >
-              <span className={`grid size-9 shrink-0 place-items-center rounded-control ${section === key ? 'bg-surface text-accent' : 'bg-surface-2'}`}>
-                <Icon className="size-4" />
-              </span>
-              <span className="min-w-0">
-                <span className="block text-[13px] font-semibold">{label}</span>
-                <span className="block truncate text-[11.5px] text-faint">{detail}</span>
-              </span>
-            </button>
+      <div className="mt-7 grid items-start gap-4 lg:grid-cols-[210px,minmax(0,1fr)] lg:gap-7">
+        <nav aria-label="Settings sections" className="grid grid-cols-4 gap-1 rounded-[16px] border border-line bg-surface p-1.5 shadow-card lg:sticky lg:top-5 lg:flex lg:flex-col lg:gap-1 lg:rounded-none lg:border-0 lg:bg-transparent lg:p-0 lg:shadow-none">
+          <p className="hidden px-3 pb-2 pt-1 text-[10px] font-semibold tracking-[0.16em] text-faint lg:block">SETTINGS MENU</p>
+          {SETTINGS_SECTIONS.map(({ key, group, label, shortLabel, detail, icon: Icon }, index) => (
+            <div key={key} className="min-w-0">
+              {(index === 0 || SETTINGS_SECTIONS[index - 1].group !== group) && (
+                <p className="hidden px-3 pb-1 pt-3 text-[9px] font-semibold tracking-[0.16em] text-faint lg:block">{group}</p>
+              )}
+              <button
+                type="button"
+                aria-current={section === key ? 'page' : undefined}
+                aria-controls="settings-panel"
+                onClick={() => setSection(key)}
+                className={`relative flex min-w-0 flex-col items-center gap-1.5 rounded-[11px] px-1.5 py-2 text-center transition-[background-color,color,box-shadow] lg:w-full lg:flex-row lg:items-start lg:gap-3 lg:px-3 lg:py-3 lg:text-left ${
+                  section === key
+                    ? 'bg-accent-soft text-fg shadow-[inset_0_0_0_1px_rgb(0_0_0/0.04)] lg:bg-surface lg:shadow-card'
+                    : 'text-muted hover:bg-surface-2 lg:hover:bg-surface'
+                }`}
+              >
+                <span className={`grid size-8 shrink-0 place-items-center rounded-[9px] lg:size-9 ${section === key ? 'bg-surface text-accent' : 'bg-surface-2 text-muted'}`}>
+                  <Icon className="size-4" />
+                </span>
+                <span className="min-w-0 lg:pt-0.5">
+                  <span className="hidden truncate text-[13px] font-semibold lg:block">{label}</span>
+                  <span className="block truncate text-[10.5px] font-medium lg:hidden">{shortLabel}</span>
+                  <span className="hidden truncate text-[11.5px] text-faint lg:block">{detail}</span>
+                </span>
+              </button>
+            </div>
           ))}
         </nav>
 
-        <main className="min-w-0 space-y-6 rounded-card border border-line bg-surface p-4 sm:p-6">
-          <div className="mb-5 border-b border-line pb-4">
-            <h2 className="text-[17px] font-semibold tracking-[-0.02em]">{activeSection.label}</h2>
-            <p className="mt-1 text-[12.5px] text-muted">{activeSection.detail}</p>
-          </div>
-
+        <main className="min-w-0 overflow-hidden rounded-[18px] border border-line bg-surface shadow-card">
+          <header className="flex items-start gap-3 border-b border-line bg-gradient-to-r from-surface to-bg/60 px-4 py-4 sm:px-6 sm:py-5">
+            <span className="grid size-10 shrink-0 place-items-center rounded-[12px] bg-accent-soft text-accent">
+              <activeSection.icon className="size-[18px]" />
+            </span>
+            <div className="min-w-0">
+              <p className="text-[9.5px] font-semibold tracking-[0.16em] text-faint">{activeSection.group}</p>
+              <h2 id="settings-panel-title" className="mt-0.5 text-[18px] font-semibold tracking-[-0.025em]">{activeSection.label}</h2>
+              <p className="mt-1 text-[12.5px] leading-relaxed text-muted">{activeSection.description}</p>
+            </div>
+          </header>
+          <div className="p-4 sm:p-6">
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.div
+                key={section}
+                id="settings-panel"
+                role="region"
+                aria-labelledby="settings-panel-title"
+                initial={{ opacity: 0, y: 7 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -5 }}
+                transition={{ duration: 0.16, ease: 'easeOut' }}
+                className="space-y-6"
+              >
       {section === 'account' && <>
       <section>
-        <h2 className="text-[14px] font-semibold">Account</h2>
         <div className="mt-3 flex items-center gap-4 rounded-card border border-line p-4">
           <Avatar name={me.user.name ?? me.user.email ?? 'You'} hue={210} src={me.user.picture} size={48} />
           <div className="min-w-0 flex-1">
@@ -256,7 +318,9 @@ export function Settings() {
         </div>
       </section>
       </>}
-
+              </motion.div>
+            </AnimatePresence>
+          </div>
         </main>
       </div>
       <ConfirmDialog

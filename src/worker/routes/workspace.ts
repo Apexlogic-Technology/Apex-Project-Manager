@@ -10,6 +10,8 @@ import { unreadThreads } from './messages'
 import { brandingFor, gateDocumentsFor, resolveAiProvider, saveGateDocuments } from '../settings'
 import { clearWorkspace, seedWorkspace } from '../seed'
 import { PROJECT_PHASES, type ActivityEntry, type Me, type NotificationItem, type Overview } from '../../shared/types'
+import { backupRetentionSchema, gateDocumentsSchema, workspaceNameSchema } from '../../shared/validation'
+import { readJson } from '../request-validation'
 
 export const workspace = new Hono<AppContext>()
 
@@ -135,7 +137,9 @@ workspace.get('/activity', async (c) => {
 })
 
 workspace.patch('/workspace', async (c) => {
-  const { name } = await c.req.json<{ name?: string }>()
+  const parsed = await readJson(c, workspaceNameSchema)
+  if (!parsed.success) return parsed.response
+  const { name } = parsed.data
   const clean = name?.trim().slice(0, 60)
   if (!clean) return c.json({ error: 'Name is required.' }, 400)
   await c.get('db').prepare(`UPDATE workspaces SET name = ? WHERE owner_sub = ?`).bind(clean, c.get('user').sub).run()
@@ -163,9 +167,10 @@ workspace.patch('/gate-documents', async (c) => {
   if (!canManageMembers(c.get('access'))) {
     return c.json({ error: 'Only an owner or admin can change which documents gate a phase.' }, 403)
   }
-  const input = await c.req.json<{ keys?: unknown }>()
+  const parsed = await readJson(c, gateDocumentsSchema)
+  if (!parsed.success) return parsed.response
   try {
-    return privateJson(c, { keys: await saveGateDocuments(c.get('db'), input.keys) })
+    return privateJson(c, { keys: await saveGateDocuments(c.get('db'), parsed.data.keys) })
   } catch (error) {
     return c.json({ error: error instanceof Error ? error.message : 'Could not save the gate documents.' }, 400)
   }
@@ -242,7 +247,9 @@ workspace.get('/backup-settings', async (c) => {
 
 workspace.patch('/backup-settings', async (c) => {
   if (!canManageMembers(c.get('access'))) return c.json({ error: 'Only an owner or admin can change backup settings.' }, 403)
-  const input = await c.req.json<{ retentionDays?: unknown }>()
+  const parsed = await readJson(c, backupRetentionSchema)
+  if (!parsed.success) return parsed.response
+  const input = parsed.data
   if (!Number.isInteger(input.retentionDays) || Number(input.retentionDays) < 1 || Number(input.retentionDays) > 3650) {
     return c.json({ error: 'Backup retention must be between 1 and 3650 days.' }, 400)
   }

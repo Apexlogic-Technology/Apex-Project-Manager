@@ -62,8 +62,13 @@ const env = {
   GITHUB_APP_ID: process.env.GITHUB_APP_ID,
   GITHUB_APP_SLUG: process.env.GITHUB_APP_SLUG,
   GITHUB_APP_PRIVATE_KEY: process.env.GITHUB_APP_PRIVATE_KEY?.replace(/\\n/g, '\n'),
+  AI_PROVIDER: process.env.AI_PROVIDER,
+  OPENROUTER_API_KEY: process.env.OPENROUTER_API_KEY,
+  OPENROUTER_MODEL: process.env.OPENROUTER_MODEL,
   GEMINI_API_KEY: process.env.GEMINI_API_KEY,
   GEMINI_MODEL: process.env.GEMINI_MODEL,
+  PAYSTACK_SECRET_KEY: process.env.PAYSTACK_SECRET_KEY,
+  RENEWALS_TOKEN: process.env.RENEWALS_TOKEN,
   DB: database,
 } as Env
 

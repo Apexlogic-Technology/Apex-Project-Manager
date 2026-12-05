@@ -3,6 +3,8 @@ import { Hono } from 'hono'
 import { privateJson } from '../auth'
 import { DOCUMENT_SELECT, PROJECT_SELECT, hueFor, id, mapClient, mapDocument, mapProject, now } from '../db'
 import type { AppContext } from '../env'
+import { clientInputSchema, type ClientInput } from '../../shared/validation'
+import { readJson } from '../request-validation'
 
 export const clients = new Hono<AppContext>()
 
@@ -48,22 +50,14 @@ clients.get('/:id', async (c) => {
   })
 })
 
-type ClientInput = {
-  name?: string
-  industry?: string | null
-  website?: string | null
-  location?: string | null
-  primaryContact?: string | null
-  email?: string | null
-  status?: string
-}
-
 const STATUSES = new Set(['prospect', 'active', 'past'])
 
 clients.post('/', async (c) => {
   const db = c.get('db')
   const owner = c.get('user').sub
-  const input = await c.req.json<ClientInput>()
+  const parsed = await readJson(c, clientInputSchema)
+  if (!parsed.success) return parsed.response
+  const input = parsed.data
   const name = input.name?.trim().slice(0, 100)
   if (!name) return c.json({ error: 'Name is required.' }, 400)
   const clientId = id()
@@ -96,7 +90,9 @@ clients.patch('/:id', async (c) => {
   const db = c.get('db')
   const owner = c.get('user').sub
   const clientId = c.req.param('id')
-  const input = await c.req.json<ClientInput>()
+  const parsed = await readJson(c, clientInputSchema)
+  if (!parsed.success) return parsed.response
+  const input = parsed.data
   const existing = await db.prepare(`SELECT * FROM clients WHERE owner_sub = ? AND id = ?`).bind(owner, clientId).first<Record<string, unknown>>()
   if (!existing) return c.json({ error: 'Not found.' }, 404)
   const name = (input.name ?? (existing.name as string)).trim().slice(0, 100)

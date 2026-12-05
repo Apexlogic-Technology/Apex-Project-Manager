@@ -3,6 +3,8 @@ import { Hono } from 'hono'
 import { privateJson } from '../auth'
 import { RISK_SELECT, id, mapRisk, now } from '../db'
 import type { AppContext } from '../env'
+import { riskInputSchema } from '../../shared/validation'
+import { readJson } from '../request-validation'
 
 export const risks = new Hono<AppContext>()
 
@@ -32,21 +34,12 @@ risks.get('/', async (c) => {
   return privateJson(c, { items: (rows.results as Record<string, unknown>[]).map(mapRisk) })
 })
 
-type RiskInput = {
-  projectId?: string
-  title?: string
-  kind?: string
-  likelihood?: number
-  impact?: number
-  status?: string
-  owner?: string | null
-  mitigation?: string | null
-}
-
 risks.post('/', async (c) => {
   const db = c.get('db')
   const owner = c.get('user').sub
-  const input = await c.req.json<RiskInput>()
+  const parsed = await readJson(c, riskInputSchema)
+  if (!parsed.success) return parsed.response
+  const input = parsed.data
   const title = input.title?.trim().slice(0, 200)
   if (!title) return c.json({ error: 'Title is required.' }, 400)
   if (!input.projectId) return c.json({ error: 'Choose a project.' }, 400)
@@ -82,7 +75,9 @@ risks.patch('/:id', async (c) => {
   const db = c.get('db')
   const owner = c.get('user').sub
   const riskId = c.req.param('id')
-  const input = await c.req.json<RiskInput>()
+  const parsed = await readJson(c, riskInputSchema)
+  if (!parsed.success) return parsed.response
+  const input = parsed.data
   const existing = await db.prepare(`SELECT * FROM risks WHERE owner_sub = ? AND id = ?`).bind(owner, riskId).first<Record<string, unknown>>()
   if (!existing) return c.json({ error: 'Not found.' }, 404)
   await db

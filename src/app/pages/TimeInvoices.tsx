@@ -28,7 +28,7 @@ export function TimeInvoices() {
   const toast = useToast()
   const queryClient = useQueryClient()
   const { data: projectData } = useProjects()
-  const projects = projectData?.items ?? []
+  const projects = useMemo(() => projectData?.items ?? [], [projectData?.items])
   const [projectId, setProjectId] = useState('')
   const [workDate, setWorkDate] = useState(today())
   const [minutes, setMinutes] = useState('60')

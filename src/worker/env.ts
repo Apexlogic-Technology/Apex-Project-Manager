@@ -75,6 +75,7 @@ export type Variables = {
   identity: Identity
   access: Access
   db: Database
+  requestId: string
 }
 
 export type AppContext = { Bindings: Env; Variables: Variables }

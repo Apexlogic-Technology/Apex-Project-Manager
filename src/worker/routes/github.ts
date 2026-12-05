@@ -5,6 +5,8 @@ import { canManageMembers } from '../access'
 import { privateJson } from '../auth'
 import { id, now } from '../db'
 import type { AppContext, Env } from '../env'
+import { githubIssueNumbersSchema, githubRepositorySchema } from '../../shared/validation'
+import { readJson } from '../request-validation'
 
 const API = 'https://api.github.com'
 const API_VERSION = '2022-11-28'
@@ -217,9 +219,9 @@ github.put('/projects/:projectId/repository', async (c) => {
   const projectId = c.req.param('projectId')
   const project = await db.prepare(`SELECT id FROM projects WHERE owner_sub = ? AND id = ?`).bind(ownerSub, projectId).first()
   if (!project) return c.json({ error: 'Project not found.' }, 404)
-  const input = await c.req.json<{ repositoryId?: unknown }>()
-  const repositoryId = typeof input.repositoryId === 'number' ? String(input.repositoryId) : String(input.repositoryId ?? '')
-  if (!/^\d{1,20}$/.test(repositoryId)) return c.json({ error: 'Choose a valid GitHub repository.' }, 400)
+  const parsed = await readJson(c, githubRepositorySchema)
+  if (!parsed.success) return parsed.response
+  const repositoryId = String(parsed.data.repositoryId)
   const installation = await installationFor(c)
   if (!installation) return c.json({ error: 'Connect a GitHub App installation first.' }, 409)
   return withGitHub(c, async () => {
@@ -279,11 +281,9 @@ github.post('/projects/:projectId/issues/import', async (c) => {
   if (!repository) return c.json({ error: 'Link a GitHub repository to this project first.' }, 409)
   const installation = await installationFor(c)
   if (!installation) return c.json({ error: 'Connect a GitHub App installation first.' }, 409)
-  const input = await c.req.json<{ issueNumbers?: unknown }>()
-  const issueNumbers = Array.isArray(input.issueNumbers)
-    ? [...new Set(input.issueNumbers.filter((value): value is number => Number.isInteger(value) && Number(value) > 0))]
-    : []
-  if (!issueNumbers.length || issueNumbers.length > 50) return c.json({ error: 'Select between 1 and 50 issues to import.' }, 400)
+  const parsed = await readJson(c, githubIssueNumbersSchema)
+  if (!parsed.success) return parsed.response
+  const issueNumbers = [...new Set(parsed.data.issueNumbers)]
   return withGitHub(c, async () => {
     const token = await installationToken(c.env, installation.installation_id)
     const rows = await Promise.all(issueNumbers.map((number) => json<Issue>(`${repoPath(repository.full_name)}/issues/${number}`, token)))

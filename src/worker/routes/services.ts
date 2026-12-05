@@ -18,6 +18,8 @@ import { createPlan, initializeTransaction, PaymentError } from '../payments'
 import { addMonths, serviceView } from '../recurrence'
 import { ensureRenewalInvoice } from '../renewals'
 import { storedPaystack } from '../settings'
+import { deliverableCreateSchema, deliverablePatchSchema, serviceInputSchema } from '../../shared/validation'
+import { readJson } from '../request-validation'
 
 // The services register: maintenance and support retainers, and renewals such
 // as domains, servers and hosting. These are recurring commitments, not
@@ -115,7 +117,9 @@ services.post('/:id/deliverables', async (c) => {
   const db = c.get('db')
   const ownerSub = c.get('access').ownerSub
   const serviceId = c.req.param('id')
-  const input = await c.req.json<{ title?: string; category?: string; dueDate?: string | null }>()
+  const parsed = await readJson(c, deliverableCreateSchema)
+  if (!parsed.success) return parsed.response
+  const input = parsed.data
   const service = await db.prepare(`SELECT id FROM service_agreements WHERE owner_sub = ? AND id = ?`).bind(ownerSub, serviceId).first()
   if (!service) return c.json({ error: 'Agreement not found.' }, 404)
   const title = typeof input.title === 'string' ? input.title.trim().slice(0, 160) : ''
@@ -150,7 +154,9 @@ services.post('/:id/deliverables', async (c) => {
 services.patch('/:id/deliverables/:deliverableId', async (c) => {
   const db = c.get('db')
   const ownerSub = c.get('access').ownerSub
-  const input = await c.req.json<{ status?: string; title?: string; dueDate?: string | null; category?: string }>()
+  const parsed = await readJson(c, deliverablePatchSchema)
+  if (!parsed.success) return parsed.response
+  const input = parsed.data
   const deliverableId = c.req.param('deliverableId')
   const existing = await db
     .prepare(`SELECT * FROM service_deliverables WHERE owner_sub = ? AND id = ? AND service_id = ?`)
@@ -249,12 +255,12 @@ services.post('/:id/subscribe', async (c) => {
   }
 })
 
-type ServiceInput = Record<string, unknown>
-
 services.post('/', async (c) => {
   const db = c.get('db')
   const ownerSub = c.get('access').ownerSub
-  const input = await c.req.json<ServiceInput>()
+  const parsed = await readJson(c, serviceInputSchema)
+  if (!parsed.success) return parsed.response
+  const input = parsed.data
   const name = typeof input.name === 'string' ? input.name.trim().slice(0, 160) : ''
   if (!name) return c.json({ error: 'Give this agreement a name.' }, 400)
   if (!Number.isSafeInteger(input.amountCents) || Number(input.amountCents) < 0 || Number(input.amountCents) > MAX_CENTS) {
@@ -308,7 +314,9 @@ services.patch('/:id', async (c) => {
   const db = c.get('db')
   const ownerSub = c.get('access').ownerSub
   const serviceId = c.req.param('id')
-  const input = await c.req.json<ServiceInput>()
+  const parsed = await readJson(c, serviceInputSchema)
+  if (!parsed.success) return parsed.response
+  const input = parsed.data
   const existing = await db
     .prepare(`SELECT * FROM service_agreements WHERE owner_sub = ? AND id = ?`)
     .bind(ownerSub, serviceId)

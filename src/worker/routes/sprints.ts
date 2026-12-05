@@ -4,26 +4,20 @@ import { privateJson } from '../auth'
 import { SPRINT_SELECT, id, mapSprint, now } from '../db'
 import type { AppContext } from '../env'
 import { SPRINT_STATUSES } from '../../shared/types'
+import { sprintInputSchema } from '../../shared/validation'
+import { readJson } from '../request-validation'
 
 export const sprints = new Hono<AppContext>()
 
 const STATUSES = new Set<string>(SPRINT_STATUSES.map((s) => s.key))
 const cleanDate = (value: unknown) => (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : null)
 
-type SprintInput = {
-  projectId?: string
-  name?: string
-  goal?: string | null
-  startDate?: string | null
-  endDate?: string | null
-  status?: string
-  capacity?: number
-}
-
 sprints.post('/', async (c) => {
   const db = c.get('db')
   const owner = c.get('user').sub
-  const input = await c.req.json<SprintInput>()
+  const parsed = await readJson(c, sprintInputSchema)
+  if (!parsed.success) return parsed.response
+  const input = parsed.data
   if (!input.projectId) return c.json({ error: 'Choose a project.' }, 400)
   const project = await db.prepare(`SELECT id FROM projects WHERE owner_sub = ? AND id = ?`).bind(owner, input.projectId).first()
   if (!project) return c.json({ error: 'Project not found.' }, 404)
@@ -62,7 +56,9 @@ sprints.patch('/:id', async (c) => {
   const db = c.get('db')
   const owner = c.get('user').sub
   const sprintId = c.req.param('id')
-  const input = await c.req.json<SprintInput>()
+  const parsed = await readJson(c, sprintInputSchema)
+  if (!parsed.success) return parsed.response
+  const input = parsed.data
   const existing = await db.prepare(`SELECT * FROM sprints WHERE owner_sub = ? AND id = ?`).bind(owner, sprintId).first<Record<string, unknown>>()
   if (!existing) return c.json({ error: 'Not found.' }, 404)
   await db

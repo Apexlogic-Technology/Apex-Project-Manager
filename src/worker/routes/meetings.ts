@@ -4,6 +4,8 @@ import { privateJson } from '../auth'
 import { MEETING_SELECT, id, mapMeeting, now } from '../db'
 import type { AppContext } from '../env'
 import { MEETING_KINDS } from '../../shared/types'
+import { meetingInputSchema } from '../../shared/validation'
+import { readJson } from '../request-validation'
 
 export const meetings = new Hono<AppContext>()
 
@@ -20,19 +22,12 @@ meetings.get('/', async (c) => {
   return privateJson(c, { items: (rows.results as Record<string, unknown>[]).map(mapMeeting) })
 })
 
-type MeetingInput = {
-  projectId?: string
-  kind?: string
-  title?: string
-  heldAt?: number
-  attendees?: string | null
-  notes?: string | null
-}
-
 meetings.post('/', async (c) => {
   const db = c.get('db')
   const owner = c.get('user').sub
-  const input = await c.req.json<MeetingInput>()
+  const parsed = await readJson(c, meetingInputSchema)
+  if (!parsed.success) return parsed.response
+  const input = parsed.data
   const title = input.title?.trim().slice(0, 160)
   if (!title) return c.json({ error: 'Title is required.' }, 400)
   if (!input.projectId) return c.json({ error: 'Choose a project.' }, 400)
@@ -66,7 +61,9 @@ meetings.patch('/:id', async (c) => {
   const db = c.get('db')
   const owner = c.get('user').sub
   const meetingId = c.req.param('id')
-  const input = await c.req.json<MeetingInput>()
+  const parsed = await readJson(c, meetingInputSchema)
+  if (!parsed.success) return parsed.response
+  const input = parsed.data
   const existing = await db.prepare(`SELECT * FROM meetings WHERE owner_sub = ? AND id = ?`).bind(owner, meetingId).first<Record<string, unknown>>()
   if (!existing) return c.json({ error: 'Not found.' }, 404)
   await db

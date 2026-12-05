@@ -6,6 +6,8 @@ import type { AppContext } from '../env'
 import { INVOICE_SELECT, invoiceView, receiptHtml, type InvoiceRow } from '../invoice'
 import { notifyInvoiceReminder, notifyPaymentReceipt } from '../notify'
 import { PaymentError, startInvoicePayment } from '../payments'
+import { invoiceCreateSchema, timeEntrySchema } from '../../shared/validation'
+import { readJson } from '../request-validation'
 
 type TimeEntryRow = {
   id: string
@@ -94,14 +96,9 @@ billing.get('/time', async (c) => {
 })
 
 billing.post('/time', async (c) => {
-  const input = await c.req.json<{
-    projectId?: unknown
-    workDate?: unknown
-    minutes?: unknown
-    description?: unknown
-    billable?: unknown
-    rateCents?: unknown
-  }>()
+  const parsed = await readJson(c, timeEntrySchema)
+  if (!parsed.success) return parsed.response
+  const input = parsed.data
   if (typeof input.projectId !== 'string' || !UUID_PATTERN.test(input.projectId)) return c.json({ error: 'Choose a project.' }, 400)
   if (!validDate(input.workDate)) return c.json({ error: 'Enter a valid work date.' }, 400)
   if (!Number.isInteger(input.minutes) || Number(input.minutes) < 1 || Number(input.minutes) > 1440) {
@@ -215,16 +212,9 @@ billing.get('/invoices', async (c) => {
 })
 
 billing.post('/invoices', async (c) => {
-  const input = await c.req.json<{
-        projectId?: unknown
-    timeEntryIds?: unknown
-    fixedAmountCents?: unknown
-    description?: unknown
-    issueDate?: unknown
-    dueDate?: unknown
-    taxRateBps?: unknown
-    notes?: unknown
-  }>()
+  const parsed = await readJson(c, invoiceCreateSchema)
+  if (!parsed.success) return parsed.response
+  const input = parsed.data
   if (typeof input.projectId !== 'string' || !UUID_PATTERN.test(input.projectId)) return c.json({ error: 'Choose a project.' }, 400)
   // A project is billed at its agreed fixed cost: one line, no hours. Hourly
   // billing stays available by selecting unbilled time entries instead.

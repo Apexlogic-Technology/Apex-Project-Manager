@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { ExternalLink, GitPullRequest, RefreshCw } from 'lucide-react'
 
 import { api } from '../lib/api'
@@ -27,7 +27,7 @@ export function GitHubProject({ projectId }: { projectId: string }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
-  async function load() {
+  const load = useCallback(async () => {
     setError('')
     try {
       const [status, linked] = await Promise.all([
@@ -54,9 +54,9 @@ export function GitHubProject({ projectId }: { projectId: string }) {
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Could not load GitHub project data.')
     }
-  }
+  }, [projectId])
 
-  useEffect(() => { void load() }, [projectId])
+  useEffect(() => { void load() }, [load])
 
   async function linkRepository() {
     setBusy(true)

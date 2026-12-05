@@ -7,6 +7,17 @@ import type { Context } from 'hono'
 import { resolveAccess } from './access'
 import type { AppContext, Database, Env, Identity } from './env'
 import { sendPasswordResetEmail } from './notify'
+import { rateLimit } from './rate-limit'
+import { readJson } from './request-validation'
+import {
+  authEmailSchema,
+  authLoginSchema,
+  authMfaSchema,
+  authPasswordChangeSchema,
+  authPasswordResetSchema,
+  authTotpDisableSchema,
+  authTotpSchema,
+} from '../shared/validation'
 
 export const SESSION_COOKIE = 'delivery_session'
 const EMAIL_PATTERN = /^[^@\s]+@[^@\s]+\.[^@\s]+$/
@@ -263,9 +274,20 @@ authRoutes.use('*', async (c, next) => {
   }
   await next()
 })
+authRoutes.use(
+  '*',
+  rateLimit({
+    name: 'auth',
+    limit: 30,
+    windowMs: 60_000,
+    identity: (c) => c.req.header('x-real-ip')?.trim() || 'unknown-client',
+  }),
+)
 
 authRoutes.post('/login', async (c) => {
-  const input = await c.req.json<{ email?: unknown; password?: unknown }>()
+  const parsed = await readJson(c, authLoginSchema)
+  if (!parsed.success) return parsed.response
+  const input = parsed.data
   const email = typeof input.email === 'string' ? input.email.trim().toLowerCase().slice(0, 120) : ''
   const password = typeof input.password === 'string' ? input.password : ''
   if (!email || password.length < 12 || password.length > 1024) return c.json({ error: 'Invalid email or password.' }, 401)
@@ -317,7 +339,9 @@ authRoutes.post('/login', async (c) => {
 })
 
 authRoutes.post('/login/mfa', async (c) => {
-  const input = await c.req.json<{ challenge?: unknown; code?: unknown }>()
+  const parsed = await readJson(c, authMfaSchema)
+  if (!parsed.success) return parsed.response
+  const input = parsed.data
   if (
     typeof input.challenge !== 'string' ||
     input.challenge.length > 128 ||
@@ -372,7 +396,9 @@ authRoutes.post('/login/mfa', async (c) => {
 })
 
 authRoutes.post('/password/forgot', async (c) => {
-  const input = await c.req.json<{ email?: unknown }>()
+  const parsed = await readJson(c, authEmailSchema)
+  if (!parsed.success) return parsed.response
+  const input = parsed.data
   const email = typeof input.email === 'string' ? input.email.trim().toLowerCase().slice(0, 120) : ''
   if (!EMAIL_PATTERN.test(email)) return privateJson(c, { ok: true })
   const db = c.get('db')
@@ -407,7 +433,9 @@ authRoutes.post('/password/forgot', async (c) => {
 })
 
 authRoutes.post('/password/reset', async (c) => {
-  const input = await c.req.json<{ token?: unknown; newPassword?: unknown }>()
+  const parsed = await readJson(c, authPasswordResetSchema)
+  if (!parsed.success) return parsed.response
+  const input = parsed.data
   if (
     typeof input.token !== 'string' ||
     input.token.length > 128 ||
@@ -465,7 +493,9 @@ authRoutes.post('/totp/setup', requireUser, async (c) => {
 })
 
 authRoutes.post('/totp/enable', requireUser, async (c) => {
-  const input = await c.req.json<{ code?: unknown }>()
+  const parsed = await readJson(c, authTotpSchema)
+  if (!parsed.success) return parsed.response
+  const input = parsed.data
   const db = c.get('db')
   const identity = c.get('identity')
   const row = await db
@@ -492,7 +522,9 @@ authRoutes.post('/totp/enable', requireUser, async (c) => {
 })
 
 authRoutes.post('/totp/disable', requireUser, async (c) => {
-  const input = await c.req.json<{ password?: unknown; code?: unknown }>()
+  const parsed = await readJson(c, authTotpDisableSchema)
+  if (!parsed.success) return parsed.response
+  const input = parsed.data
   if (typeof input.password !== 'string' || input.password.length > 1024 || typeof input.code !== 'string') {
     return c.json({ error: 'Enter your password and current authenticator code.' }, 400)
   }
@@ -521,7 +553,9 @@ authRoutes.post('/totp/disable', requireUser, async (c) => {
 })
 
 authRoutes.post('/change-password', requireUser, async (c) => {
-  const input = await c.req.json<{ currentPassword?: unknown; newPassword?: unknown }>()
+  const parsed = await readJson(c, authPasswordChangeSchema)
+  if (!parsed.success) return parsed.response
+  const input = parsed.data
   if (
     typeof input.currentPassword !== 'string' ||
     input.currentPassword.length > 1024 ||

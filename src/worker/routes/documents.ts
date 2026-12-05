@@ -10,6 +10,8 @@ import { gateDocumentsFor } from '../settings'
 import type { AppContext } from '../env'
 import { deleteAttachments } from '../storage'
 import { DOCUMENT_STATUSES, DOC_KINDS, PROJECT_PHASES, docMeta } from '../../shared/types'
+import { documentInputSchema } from '../../shared/validation'
+import { readJson } from '../request-validation'
 
 export const documents = new Hono<AppContext>()
 
@@ -63,19 +65,12 @@ documents.get('/:id', async (c) => {
   })
 })
 
-type DocumentInput = {
-  projectId?: string
-  kind?: string
-  title?: string
-  owner?: string | null
-  body?: string
-  status?: string
-}
-
 documents.post('/', async (c) => {
   const db = c.get('db')
   const owner = c.get('user').sub
-  const input = await c.req.json<DocumentInput>()
+  const parsed = await readJson(c, documentInputSchema)
+  if (!parsed.success) return parsed.response
+  const input = parsed.data
   if (!input.projectId) return c.json({ error: 'Choose a project.' }, 400)
   if (!input.kind || !KINDS.has(input.kind)) return c.json({ error: 'Choose a document type.' }, 400)
   const project = await db.prepare(`SELECT id FROM projects WHERE owner_sub = ? AND id = ?`).bind(owner, input.projectId).first<{ id: string }>()
@@ -144,7 +139,9 @@ documents.patch('/:id', async (c) => {
   const db = c.get('db')
   const owner = c.get('user').sub
   const documentId = c.req.param('id')
-  const input = await c.req.json<DocumentInput>()
+  const parsed = await readJson(c, documentInputSchema)
+  if (!parsed.success) return parsed.response
+  const input = parsed.data
   const existing = await db.prepare(`SELECT * FROM documents WHERE owner_sub = ? AND id = ?`).bind(owner, documentId).first<Record<string, unknown>>()
   if (!existing) return c.json({ error: 'Not found.' }, 404)
   const status = input.status && STATUSES.has(input.status) ? input.status : (existing.status as string)

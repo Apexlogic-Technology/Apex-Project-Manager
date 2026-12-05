@@ -12,6 +12,8 @@ import { attachmentPath, writeAttachment } from '../storage'
 import { paymentSettingsView } from '../settings'
 import { cleanBody, cleanSubject, insertMessage, mapThread, threadDetail, THREAD_LIST } from './messages'
 import type { PortalOverview, PortalProject } from '../../shared/types'
+import { portalThreadCreateSchema, threadMessageSchema } from '../../shared/validation'
+import { readJson } from '../request-validation'
 
 // Read-only client portal. A client account is pinned to one client; every
 // query below is filtered by that client so a shared project id cannot expose
@@ -325,7 +327,9 @@ portal.post('/threads', async (c) => {
   const { owner, clientId } = await clientOf(c)
   if (!clientId) return c.json({ error: 'This account is not linked to a client yet.' }, 403)
   const identity = c.get('identity')
-  const input = await c.req.json<{ subject?: string; body?: string; projectId?: string | null; kind?: string }>()
+  const parsed = await readJson(c, portalThreadCreateSchema)
+  if (!parsed.success) return parsed.response
+  const input = parsed.data
   const subject = cleanSubject(input.subject)
   const body = cleanBody(input.body)
   if (!subject || !body) return c.json({ error: 'Give your request a subject and describe it.' }, 400)
@@ -470,7 +474,9 @@ portal.post('/threads/:id/messages', async (c) => {
     .first<{ id: string; status: string }>()
   if (!thread) return c.json({ error: 'Not found.' }, 404)
   if (thread.status === 'closed') return c.json({ error: 'This request is closed. Open a new one to continue.' }, 409)
-  const input = await c.req.json<{ body?: unknown }>()
+  const parsed = await readJson(c, threadMessageSchema)
+  if (!parsed.success) return parsed.response
+  const input = parsed.data
   const body = cleanBody(input.body)
   if (!body) return c.json({ error: 'Write a message first.' }, 400)
   const message = await insertMessage(db, {

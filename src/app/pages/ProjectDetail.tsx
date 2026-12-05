@@ -27,6 +27,7 @@ import {
 } from '../../shared/types'
 
 type Tab = 'delivery' | 'documents' | 'risks' | 'ceremonies' | 'activity' | 'github'
+const EMPTY_ITEMS: WorkItem[] = []
 
 export function ProjectDetail() {
   const { id } = useParams()
@@ -52,7 +53,7 @@ export function ProjectDetail() {
 
   const project = data?.project
   const sprints = data?.sprints ?? []
-  const items = itemData?.items ?? []
+  const items = itemData?.items ?? EMPTY_ITEMS
   const documents = data?.documents ?? []
 
   const activeSprint = sprints.find((sprint) => sprint.status === 'active')
@@ -81,7 +82,7 @@ export function ProjectDetail() {
     onSuccess: () => {
       setDeleting(false)
       toast('Project deleted')
-      navigate('/projects')
+      void navigate('/projects')
     },
   })
 

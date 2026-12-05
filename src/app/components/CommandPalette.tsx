@@ -81,7 +81,7 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
 
   function go(item: Item) {
     onClose()
-    navigate(item.to)
+    void navigate(item.to)
   }
 
   return (
@@ -111,8 +111,14 @@ export function CommandPalette({ open, onClose }: { open: boolean; onClose: () =
                 value={q}
                 onChange={(e) => setQ(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === 'ArrowDown') (e.preventDefault(), setActive((a) => Math.min(a + 1, list.length - 1)))
-                  if (e.key === 'ArrowUp') (e.preventDefault(), setActive((a) => Math.max(a - 1, 0)))
+                  if (e.key === 'ArrowDown') {
+                    e.preventDefault()
+                    setActive((a) => Math.min(a + 1, list.length - 1))
+                  }
+                  if (e.key === 'ArrowUp') {
+                    e.preventDefault()
+                    setActive((a) => Math.max(a - 1, 0))
+                  }
                   if (e.key === 'Enter' && list[active]) go(list[active])
                   if (e.key === 'Escape') onClose()
                 }}

@@ -7,6 +7,8 @@ import type { AppContext } from '../env'
 import { inBackground, notifyInvite } from '../notify'
 import { provisionAccount } from '../auth'
 import type { Member, MemberRole } from '../../shared/types'
+import { memberInputSchema } from '../../shared/validation'
+import { readJson } from '../request-validation'
 
 export const members = new Hono<AppContext>()
 
@@ -44,13 +46,13 @@ members.get('/', async (c) => {
   return privateJson(c, { items: (rows.results as Record<string, unknown>[]).map(mapMember) })
 })
 
-type MemberInput = { email?: string; name?: string | null; role?: string; clientId?: string | null; password?: string }
-
 members.post('/', async (c) => {
   const access = c.get('access')
   if (!canManageMembers(access)) return c.json({ error: 'Only the workspace owner or an admin can invite people.' }, 403)
   const db = c.get('db')
-  const input = await c.req.json<MemberInput>()
+  const parsed = await readJson(c, memberInputSchema)
+  if (!parsed.success) return parsed.response
+  const input = parsed.data
   const email = input.email?.trim().toLowerCase().slice(0, 120)
   if (!email || !EMAIL.test(email)) return c.json({ error: 'A valid email address is required.' }, 400)
   if (typeof input.password !== 'string' || input.password.length < 12 || input.password.length > 1024) {
@@ -109,7 +111,9 @@ members.patch('/:id', async (c) => {
   if (!canManageMembers(access)) return c.json({ error: 'Only the workspace owner or an admin can change access.' }, 403)
   const db = c.get('db')
   const memberId = c.req.param('id')
-  const input = await c.req.json<MemberInput>()
+  const parsed = await readJson(c, memberInputSchema)
+  if (!parsed.success) return parsed.response
+  const input = parsed.data
   const existing = await db
     .prepare(`SELECT * FROM members WHERE owner_sub = ? AND id = ?`)
     .bind(access.ownerSub, memberId)

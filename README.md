@@ -59,6 +59,12 @@ For `npm start`, set it to the app's origin (for local HTTP,
 `http://localhost:3001`; production requires HTTPS and `NODE_ENV=production`).
 Start PostgreSQL and the app.
 
+The server exposes `GET /api/health` for liveness and `GET /api/ready` for
+PostgreSQL readiness. A reverse proxy or process manager should use `/api/ready`
+before routing traffic. The proxy must overwrite `X-Real-IP` with the connecting
+client address; authentication throttling uses that header and falls back to a
+shared bucket when it is absent.
+
 Create the initial workspace owner before signing in (PowerShell):
 
 ```powershell

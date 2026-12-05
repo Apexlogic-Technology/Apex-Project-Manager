@@ -16,9 +16,29 @@ import type { AppContext, Database, DatabaseStatement } from '../env'
 import { loadDraftContext } from '../project-draft'
 import { gateDocumentsFor, resolveAiProvider } from '../settings'
 import { attachmentPath } from '../storage'
+import { rateLimit } from '../rate-limit'
 import { DOC_KINDS, docMeta, type AiDecision, type AiImportItem, type AiImportRisk } from '../../shared/types'
+import {
+  aiApplySchema,
+  aiDocumentApplySchema,
+  aiDocumentDraftSchema,
+  aiExtractSchema,
+  aiFollowUpApplySchema,
+  aiFollowUpExtractSchema,
+} from '../../shared/validation'
+import { readJson } from '../request-validation'
 
 export const ai = new Hono<AppContext>()
+
+ai.use(
+  '*',
+  rateLimit({
+    name: 'ai',
+    limit: 20,
+    windowMs: 60 * 60 * 1000,
+    identity: (c) => c.get('user').sub,
+  }),
+)
 
 const MAX_BYTES = 10 * 1024 * 1024
 const MIN_PASTED_NOTES = 40
@@ -283,11 +303,11 @@ ai.post('/projects/:projectId/extract', async (c) => {
   const project = await projectFor(db, owner, projectId)
   if (!project) return c.json({ error: 'Project not found.' }, 404)
 
-  const input = await c.req
-    .json<{ attachmentId?: unknown; text?: unknown }>()
-    .catch(() => ({}) as { attachmentId?: unknown; text?: unknown })
+  const parsed = await readJson(c, aiExtractSchema)
+  if (!parsed.success) return parsed.response
+  const input = parsed.data
   const notes = typeof input.text === 'string' ? input.text.trim() : ''
-  const attachmentId = typeof input.attachmentId === 'string' ? input.attachmentId : ''
+  const attachmentId = input.attachmentId ?? ''
   if (!notes && !attachmentId) return c.json({ error: 'Paste your notes or choose a document to analyse.' }, 400)
   if (notes && notes.length < MIN_PASTED_NOTES) return c.json({ error: 'Paste at least a few lines of notes.' }, 400)
   if (notes.length > MAX_PASTED_NOTES) {
@@ -328,7 +348,9 @@ ai.post('/projects/:projectId/apply', async (c) => {
   const project = await projectFor(db, owner, projectId)
   if (!project) return c.json({ error: 'Project not found.' }, 404)
 
-  const input = await c.req.json<{ items?: unknown; risks?: unknown }>().catch(() => ({}) as { items?: unknown; risks?: unknown })
+  const parsed = await readJson(c, aiApplySchema)
+  if (!parsed.success) return parsed.response
+  const input = parsed.data
   const cleaned = sanitizeAiImport({ summary: '', items: input.items, risks: input.risks })
   if (cleaned.items.length === 0 && cleaned.risks.length === 0) {
     return c.json({ error: 'Select at least one item or risk to add.' }, 400)
@@ -356,9 +378,9 @@ ai.post('/projects/:projectId/document-draft', async (c) => {
   const project = await projectFor(db, owner, projectId)
   if (!project) return c.json({ error: 'Project not found.' }, 404)
 
-  const input = await c.req
-    .json<{ kind?: unknown; attachmentId?: unknown }>()
-    .catch(() => ({}) as { kind?: unknown; attachmentId?: unknown })
+  const parsed = await readJson(c, aiDocumentDraftSchema)
+  if (!parsed.success) return parsed.response
+  const input = parsed.data
   const kind = typeof input.kind === 'string' ? input.kind : ''
   if (!KINDS.has(kind)) return c.json({ error: 'Choose a document type.' }, 400)
 
@@ -374,7 +396,7 @@ ai.post('/projects/:projectId/document-draft', async (c) => {
     const template = draftDocument(kind, { ...context, gateKeys })
 
     let source: { label: string; fileName: string; content: Uint8Array | string } | undefined
-    if (typeof input.attachmentId === 'string' && input.attachmentId) {
+    if (input.attachmentId) {
       if (!c.env.ATTACHMENTS_DIR) return c.json({ error: 'storage_missing', message: 'ATTACHMENTS_DIR is not configured.' }, 503)
       const attachment = await loadAttachmentSource(c.env.ATTACHMENTS_DIR, db, owner, projectId, input.attachmentId)
       source = { label: `Attachment: ${attachment.name}`, fileName: attachment.name, content: attachment.content }
@@ -407,11 +429,11 @@ ai.post('/projects/:projectId/document-apply', async (c) => {
   const project = await projectFor(db, owner, projectId)
   if (!project) return c.json({ error: 'Project not found.' }, 404)
 
-  const input = await c.req
-    .json<{ kind?: unknown; body?: unknown }>()
-    .catch(() => ({}) as { kind?: unknown; body?: unknown })
+  const parsed = await readJson(c, aiDocumentApplySchema)
+  if (!parsed.success) return parsed.response
+  const input = parsed.data
   const kind = typeof input.kind === 'string' ? input.kind : ''
-  const body = typeof input.body === 'string' ? input.body.trim() : ''
+  const body = input.body.trim()
   if (!KINDS.has(kind)) return c.json({ error: 'Choose a document type.' }, 400)
   if (body.length < 20) return c.json({ error: 'The document is too short to save.' }, 400)
   if (body.length > MAX_DOCUMENT_BODY) return c.json({ error: 'Documents are limited to 40,000 characters.' }, 400)
@@ -461,11 +483,11 @@ ai.post('/projects/:projectId/follow-ups/extract', async (c) => {
   const project = await projectFor(db, owner, projectId)
   if (!project) return c.json({ error: 'Project not found.' }, 404)
 
-  const input = await c.req
-    .json<{ meetingId?: unknown; documentId?: unknown }>()
-    .catch(() => ({}) as { meetingId?: unknown; documentId?: unknown })
-  const meetingId = typeof input.meetingId === 'string' ? input.meetingId : ''
-  const documentId = typeof input.documentId === 'string' ? input.documentId : ''
+  const parsed = await readJson(c, aiFollowUpExtractSchema)
+  if (!parsed.success) return parsed.response
+  const input = parsed.data
+  const meetingId = input.meetingId ?? ''
+  const documentId = input.documentId ?? ''
 
   try {
     const source = await loadFollowUpSource(db, owner, projectId, meetingId, documentId)
@@ -487,15 +509,15 @@ ai.post('/projects/:projectId/follow-ups/apply', async (c) => {
   const project = await projectFor(db, owner, projectId)
   if (!project) return c.json({ error: 'Project not found.' }, 404)
 
-  const input = await c.req
-    .json<{ items?: unknown; risks?: unknown; decisions?: unknown; sourceLabel?: unknown }>()
-    .catch(() => ({}) as { items?: unknown; risks?: unknown; decisions?: unknown; sourceLabel?: unknown })
+  const parsed = await readJson(c, aiFollowUpApplySchema)
+  if (!parsed.success) return parsed.response
+  const input = parsed.data
   const cleaned = sanitizeFollowUp({ summary: '', items: input.items, risks: input.risks, decisions: input.decisions })
   if (cleaned.items.length === 0 && cleaned.risks.length === 0 && cleaned.decisions.length === 0) {
     return c.json({ error: 'Select at least one action, risk or decision to add.' }, 400)
   }
 
-  const sourceLabel = typeof input.sourceLabel === 'string' ? input.sourceLabel.trim().slice(0, 200) : 'Follow-up'
+  const sourceLabel = input.sourceLabel?.trim() || 'Follow-up'
   const built = await buildSuggestionStatements(db, owner, projectId, cleaned.items, cleaned.risks)
   const decisionResult = await appendDecisions(db, owner, projectId, cleaned.decisions, sourceLabel, built.statements, built.t)
   if (built.statements.length > 0) await db.batch(built.statements)

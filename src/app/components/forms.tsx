@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Trash2 } from 'lucide-react'
 
 import { api, useApiMutation, useClients, useProject, useProjects } from '../lib/api'
 import { fromDateInput, toDateInput } from '../lib/format'
@@ -76,7 +77,6 @@ export function ProjectForm({ open, onClose, initial }: { open: boolean; onClose
       },
     },
   )
-
   return (
     <Dialog
       open={open}
@@ -340,6 +340,16 @@ export function WorkItemForm({
       },
     },
   )
+  const remove = useApiMutation(
+    () => api(`/items/${initial?.id}`, { method: 'DELETE' }),
+    ['items', 'project', 'projects', 'overview', 'documents'],
+    {
+      onSuccess: () => {
+        toast('Task deleted')
+        onClose()
+      },
+    },
+  )
 
   return (
     <Dialog
@@ -349,6 +359,19 @@ export function WorkItemForm({
       width={560}
       footer={
         <>
+          {initial && (
+            <Button
+              variant="danger"
+              onClick={() => {
+                if (window.confirm(`Delete “${initial.title}”? This cannot be undone.`)) remove.mutate()
+              }}
+              loading={remove.isPending}
+              disabled={save.isPending}
+            >
+              <Trash2 />
+              Delete
+            </Button>
+          )}
           <Button onClick={onClose}>Cancel</Button>
           <Button variant="primary" type="submit" form="item-form" loading={save.isPending}>
             {initial ? 'Save' : 'Add item'}
@@ -438,6 +461,7 @@ export function WorkItemForm({
           <FieldTextarea value={form.acceptance} onChange={(e) => setForm({ ...form, acceptance: e.target.value })} className="min-h-[64px]" />
         </Field>
         {save.error && <p className="text-[13px] text-danger">{save.error.message}</p>}
+        {remove.error && <p className="text-[13px] text-danger">{remove.error.message}</p>}
       </form>
     </Dialog>
   )

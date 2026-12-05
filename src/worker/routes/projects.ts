@@ -19,6 +19,8 @@ import type { AppContext } from '../env'
 import { deleteAttachments } from '../storage'
 import { PROJECT_PHASES, PROJECT_STATUSES, COMMERCIAL_MODELS, DOC_KINDS } from '../../shared/types'
 import { gateDocumentsFor } from '../settings'
+import { readJson } from '../request-validation'
+import { projectInputSchema, type ProjectInput } from '../../shared/validation'
 
 export const projects = new Hono<AppContext>()
 
@@ -100,28 +102,12 @@ projects.get('/:id', async (c) => {
   })
 })
 
-type ProjectInput = {
-  name?: string
-  code?: string
-  clientId?: string | null
-  phase?: string
-  status?: string
-  commercialModel?: string
-  health?: string
-  currency?: string
-  budget?: number
-  spent?: number
-  startDate?: string | null
-  targetDate?: string | null
-  productOwner?: string | null
-  deliveryLead?: string | null
-  summary?: string | null
-}
-
 projects.post('/', async (c) => {
   const db = c.get('db')
   const owner = c.get('user').sub
-  const input = await c.req.json<ProjectInput>()
+  const parsed = await readJson(c, projectInputSchema)
+  if (!parsed.success) return parsed.response
+  const input = parsed.data
   const name = input.name?.trim().slice(0, 120)
   if (!name) return c.json({ error: 'Name is required.' }, 400)
   const code = (input.code ?? name.slice(0, 3)).trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8) || 'PRJ'
@@ -162,7 +148,9 @@ projects.patch('/:id', async (c) => {
   const db = c.get('db')
   const owner = c.get('user').sub
   const projectId = c.req.param('id')
-  const input = await c.req.json<ProjectInput>()
+  const parsed = await readJson(c, projectInputSchema)
+  if (!parsed.success) return parsed.response
+  const input = parsed.data
   const existing = await db.prepare(`SELECT * FROM projects WHERE owner_sub = ? AND id = ?`).bind(owner, projectId).first<Record<string, unknown>>()
   if (!existing) return c.json({ error: 'Not found.' }, 404)
   const name = (input.name ?? (existing.name as string)).trim().slice(0, 120)

@@ -35,6 +35,9 @@ app.use('/api/*', bodyLimit({
   onError: (c) => c.json({ error: 'Request body exceeds the 11 MB limit.' }, 413),
 }))
 app.use('/api/*', async (c, next) => {
+  const requestId = crypto.randomUUID()
+  c.set('requestId', requestId)
+  c.header('X-Request-Id', requestId)
   c.header('X-Content-Type-Options', 'nosniff')
   c.header('X-Frame-Options', 'DENY')
   c.header('Referrer-Policy', 'strict-origin-when-cross-origin')
@@ -107,8 +110,18 @@ api.route('/github', github)
 app.route('/api', api)
 
 app.onError((error, c) => {
-  console.error(error)
-  return c.json({ error: 'Something went wrong.' }, 500)
+  console.error(
+    JSON.stringify({
+      level: 'error',
+      message: 'Unhandled API error',
+      requestId: c.get('requestId'),
+      method: c.req.method,
+      path: new URL(c.req.url).pathname,
+      error: error instanceof Error ? error.message : String(error),
+      stack: error instanceof Error ? error.stack : undefined,
+    }),
+  )
+  return c.json({ error: 'Something went wrong.', requestId: c.get('requestId') }, 500)
 })
 
 app.notFound((c) => c.req.path.startsWith('/api/') ? c.json({ error: 'Not found.' }, 404) : c.json({ error: 'Page not found.' }, 404))

@@ -4,6 +4,8 @@ import { privateJson } from '../auth'
 import { ITEM_SELECT, id, mapItem, now } from '../db'
 import type { AppContext, Database } from '../env'
 import { ITEM_STATUSES, ITEM_TYPES, PRIORITIES } from '../../shared/types'
+import { itemInputSchema, type ItemInput } from '../../shared/validation'
+import { readJson } from '../request-validation'
 
 export const items = new Hono<AppContext>()
 
@@ -50,24 +52,12 @@ items.get('/', async (c) => {
   return privateJson(c, { items: (rows.results as Record<string, unknown>[]).map(mapItem) })
 })
 
-type ItemInput = {
-  projectId?: string
-  sprintId?: string | null
-  type?: string
-  title?: string
-  description?: string | null
-  acceptance?: string | null
-  priority?: string
-  points?: number
-  status?: string
-  assignee?: string | null
-  position?: number
-}
-
 items.post('/', async (c) => {
   const db = c.get('db')
   const owner = c.get('user').sub
-  const input = await c.req.json<ItemInput>()
+  const parsed = await readJson(c, itemInputSchema)
+  if (!parsed.success) return parsed.response
+  const input = parsed.data
   const title = input.title?.trim().slice(0, 200)
   if (!title) return c.json({ error: 'Title is required.' }, 400)
   if (!input.projectId) return c.json({ error: 'Choose a project.' }, 400)
@@ -108,7 +98,9 @@ items.patch('/:id', async (c) => {
   const db = c.get('db')
   const owner = c.get('user').sub
   const itemId = c.req.param('id')
-  const input = await c.req.json<ItemInput>()
+  const parsed = await readJson(c, itemInputSchema)
+  if (!parsed.success) return parsed.response
+  const input = parsed.data
   const existing = await db.prepare(`SELECT * FROM items WHERE owner_sub = ? AND id = ?`).bind(owner, itemId).first<Record<string, unknown>>()
   if (!existing) return c.json({ error: 'Not found.' }, 404)
   const title = (input.title ?? (existing.title as string)).trim().slice(0, 200)
@@ -148,7 +140,9 @@ items.delete('/:id', async (c) => {
   const owner = c.get('user').sub
   const itemId = c.req.param('id')
   const row = await db.prepare(`SELECT sprint_id FROM items WHERE owner_sub = ? AND id = ?`).bind(owner, itemId).first<{ sprint_id: string | null }>()
-  await db.prepare(`DELETE FROM items WHERE owner_sub = ? AND id = ?`).bind(owner, itemId).run()
+  if (!row) return c.json({ error: 'Not found.' }, 404)
+  const result = await db.prepare(`DELETE FROM items WHERE owner_sub = ? AND id = ?`).bind(owner, itemId).run()
+  if (result.meta.changes !== 1) return c.json({ error: 'Not found.' }, 404)
   await refreshSprint(db, owner, row?.sprint_id ?? null)
   return privateJson(c, { ok: true })
 })

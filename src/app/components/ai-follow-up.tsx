@@ -49,6 +49,8 @@ export function AiFollowUpDialog({
   const [busy, setBusy] = useState(false)
   const [applying, setApplying] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const meetingId = source?.meetingId
+  const documentId = source?.documentId
 
   useEffect(() => {
     if (!open) {
@@ -64,14 +66,14 @@ export function AiFollowUpDialog({
   }, [open])
 
   useEffect(() => {
-    if (!open || !source || !aiEnabled) return
+    if (!open || (!meetingId && !documentId) || !aiEnabled) return
     let cancelled = false
     setBusy(true)
     setError(null)
     setResult(null)
     api<{ result: AiFollowUpResult; source: { label: string } }>(`/ai/projects/${projectId}/follow-ups/extract`, {
       method: 'POST',
-      json: { meetingId: source.meetingId, documentId: source.documentId },
+      json: { meetingId, documentId },
     })
       .then((response) => {
         if (cancelled) return
@@ -90,7 +92,7 @@ export function AiFollowUpDialog({
     return () => {
       cancelled = true
     }
-  }, [open, projectId, aiEnabled, source?.meetingId, source?.documentId])
+  }, [open, projectId, aiEnabled, meetingId, documentId])
 
   const allItems = result ? result.items.length > 0 && selectedItems.size === result.items.length : false
   const allRisks = result ? result.risks.length > 0 && selectedRisks.size === result.risks.length : false

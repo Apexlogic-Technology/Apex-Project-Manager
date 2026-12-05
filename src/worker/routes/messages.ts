@@ -5,6 +5,8 @@ import { id, now } from '../db'
 import type { AppContext, Database } from '../env'
 import { inBackground, notifyThreadMessage } from '../notify'
 import type { MemberRole, ThreadDetail, ThreadMessage, ThreadSummary } from '../../shared/types'
+import { internalThreadCreateSchema, threadMessageSchema, threadPatchSchema } from '../../shared/validation'
+import { readJson } from '../request-validation'
 
 // Client conversations and the support ticket queue, seen from the delivery
 // side. Client accounts reach their own threads through /api/portal/threads.
@@ -134,7 +136,9 @@ messages.post('/threads', async (c) => {
   const access = c.get('access')
   const owner = access.ownerSub
   const identity = c.get('identity')
-  const input = await c.req.json<{ clientId?: string; projectId?: string | null; kind?: string; subject?: string; body?: string }>()
+  const parsed = await readJson(c, internalThreadCreateSchema)
+  if (!parsed.success) return parsed.response
+  const input = parsed.data
   const subject = cleanSubject(input.subject)
   const body = cleanBody(input.body)
   if (!subject || !body) return c.json({ error: 'A subject and a message are required.' }, 400)
@@ -181,7 +185,9 @@ messages.post('/threads/:id/messages', async (c) => {
   const thread = await db.prepare(`SELECT id, status FROM threads WHERE owner_sub = ? AND id = ?`).bind(owner, threadId).first<{ id: string; status: string }>()
   if (!thread) return c.json({ error: 'Not found.' }, 404)
   if (thread.status === 'closed') return c.json({ error: 'Reopen this thread before replying.' }, 409)
-  const input = await c.req.json<{ body?: unknown }>()
+  const parsed = await readJson(c, threadMessageSchema)
+  if (!parsed.success) return parsed.response
+  const input = parsed.data
   const body = cleanBody(input.body)
   if (!body) return c.json({ error: 'Write a message first.' }, 400)
   const message = await insertMessage(db, {
@@ -200,7 +206,9 @@ messages.patch('/threads/:id', async (c) => {
   const db = c.get('db')
   const owner = c.get('access').ownerSub
   const threadId = c.req.param('id')
-  const input = await c.req.json<{ status?: string; priority?: string }>()
+  const parsed = await readJson(c, threadPatchSchema)
+  if (!parsed.success) return parsed.response
+  const input = parsed.data
   const existing = await db.prepare(`SELECT id FROM threads WHERE owner_sub = ? AND id = ?`).bind(owner, threadId).first()
   if (!existing) return c.json({ error: 'Not found.' }, 404)
   if (input.status && input.status !== 'open' && input.status !== 'closed') return c.json({ error: 'Status must be open or closed.' }, 400)

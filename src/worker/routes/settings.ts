@@ -1,6 +1,8 @@
 import { Hono } from 'hono'
 
 import { canManageMembers } from '../access'
+import { aiSettingsSchema, brandingSchema, emailTestSchema, paystackSettingsSchema, smtpSettingsSchema } from '../../shared/validation'
+import { readJson } from '../request-validation'
 import { privateJson } from '../auth'
 import type { AppContext } from '../env'
 import { sendTestEmail } from '../notify'
@@ -36,7 +38,9 @@ settings.get('/branding', async (c) => {
 
 settings.patch('/branding', async (c) => {
   if (!manager(c)) return c.json({ error: 'Only an owner or admin can change branding.' }, 403)
-  const input = await c.req.json<{ tagline?: unknown }>()
+  const parsed = await readJson(c, brandingSchema)
+  if (!parsed.success) return parsed.response
+  const input = parsed.data
   const tagline = typeof input.tagline === 'string' ? input.tagline.trim().slice(0, 140) : ''
   const db = c.get('db')
   const owner = c.get('access').ownerSub
@@ -112,9 +116,10 @@ settings.put('/settings/email', async (c) => {
   if (c.env.SMTP_HOST && c.env.SMTP_FROM) {
     return c.json({ error: 'SMTP_HOST and SMTP_FROM are set in the server environment, which takes precedence. Clear them to manage email here.' }, 409)
   }
-  const input = await c.req.json<{ host?: string; port?: number | string; user?: string; password?: string; from?: string; secure?: string }>()
+  const parsed = await readJson(c, smtpSettingsSchema)
+  if (!parsed.success) return parsed.response
   try {
-    await saveSmtp(c.get('db'), c.env, input)
+    await saveSmtp(c.get('db'), c.env, parsed.data)
   } catch (error) {
     return c.json({ error: error instanceof Error ? error.message : 'Could not save the email settings.' }, 400)
   }
@@ -134,9 +139,10 @@ settings.get('/settings/payments', async (c) => {
 
 settings.put('/settings/payments', async (c) => {
   if (!manager(c)) return c.json({ error: 'Only an owner or admin can change payment settings.' }, 403)
-  const input = await c.req.json<{ publicKey?: unknown; secretKey?: unknown }>()
+  const parsed = await readJson(c, paystackSettingsSchema)
+  if (!parsed.success) return parsed.response
   try {
-    await savePaystack(c.get('db'), c.env, input)
+    await savePaystack(c.get('db'), c.env, parsed.data)
   } catch (error) {
     return c.json({ error: error instanceof Error ? error.message : 'Could not save the Paystack keys.' }, 400)
   }
@@ -156,9 +162,10 @@ settings.get('/settings/ai', async (c) => {
 
 settings.put('/settings/ai', async (c) => {
   if (!manager(c)) return c.json({ error: 'Only an owner or admin can change AI settings.' }, 403)
-  const input = await c.req.json<{ provider?: unknown; model?: unknown; apiKey?: unknown }>()
+  const parsed = await readJson(c, aiSettingsSchema)
+  if (!parsed.success) return parsed.response
   try {
-    await saveAiSettings(c.get('db'), c.env, input)
+    await saveAiSettings(c.get('db'), c.env, parsed.data)
   } catch (error) {
     return c.json({ error: error instanceof Error ? error.message : 'Could not save AI settings.' }, 400)
   }
@@ -173,7 +180,9 @@ settings.delete('/settings/ai', async (c) => {
 
 settings.post('/settings/email/test', async (c) => {
   if (!manager(c)) return c.json({ error: 'Only an owner or admin can test email.' }, 403)
-  const input = await c.req.json<{ to?: unknown }>().catch(() => ({ to: undefined }))
+  const parsed = await readJson(c, emailTestSchema)
+  if (!parsed.success) return parsed.response
+  const input = parsed.data
   const requested = typeof input.to === 'string' ? input.to.trim() : ''
   const to = requested || c.get('identity').email
   if (!to) return c.json({ error: 'No address to send the test to.' }, 400)

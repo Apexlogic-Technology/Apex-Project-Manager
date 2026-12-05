@@ -551,6 +551,17 @@ const MIGRATIONS = [
        END $$`,
     ],
   },
+  {
+    version: 12,
+    statements: [
+      `CREATE TABLE IF NOT EXISTS api_rate_limits (
+        bucket_key TEXT PRIMARY KEY,
+        window_started_at BIGINT NOT NULL,
+        request_count INTEGER NOT NULL
+      )`,
+      `CREATE INDEX IF NOT EXISTS api_rate_limits_window ON api_rate_limits(window_started_at)`,
+    ],
+  },
 ]
 const ready = new WeakMap<object, Promise<void>>()
 
