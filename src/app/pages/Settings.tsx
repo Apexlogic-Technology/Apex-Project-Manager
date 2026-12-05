@@ -81,35 +81,29 @@ export function Settings() {
     <div className="mx-auto max-w-[1240px] p-5 sm:p-8">
       <PageHeader title="Settings" subtitle={`Manage ${me.workspace.name}, your account and connected tools.`} />
 
-      <div className="mt-7 grid items-start gap-4 lg:grid-cols-[210px,minmax(0,1fr)] lg:gap-7">
-        <nav aria-label="Settings sections" className="grid grid-cols-4 gap-1 rounded-[16px] border border-line bg-surface p-1.5 shadow-card lg:sticky lg:top-5 lg:flex lg:flex-col lg:gap-1 lg:rounded-none lg:border-0 lg:bg-transparent lg:p-0 lg:shadow-none">
-          <p className="hidden px-3 pb-2 pt-1 text-[10px] font-semibold tracking-[0.16em] text-faint lg:block">SETTINGS MENU</p>
-          {SETTINGS_SECTIONS.map(({ key, group, label, shortLabel, detail, icon: Icon }, index) => (
-            <div key={key} className="min-w-0">
-              {(index === 0 || SETTINGS_SECTIONS[index - 1].group !== group) && (
-                <p className="hidden px-3 pb-1 pt-3 text-[9px] font-semibold tracking-[0.16em] text-faint lg:block">{group}</p>
-              )}
-              <button
-                type="button"
-                aria-current={section === key ? 'page' : undefined}
-                aria-controls="settings-panel"
-                onClick={() => setSection(key)}
-                className={`relative flex min-w-0 flex-col items-center gap-1.5 rounded-[11px] px-1.5 py-2 text-center transition-[background-color,color,box-shadow] lg:w-full lg:flex-row lg:items-start lg:gap-3 lg:px-3 lg:py-3 lg:text-left ${
-                  section === key
-                    ? 'bg-accent-soft text-fg shadow-[inset_0_0_0_1px_rgb(0_0_0/0.04)] lg:bg-surface lg:shadow-card'
-                    : 'text-muted hover:bg-surface-2 lg:hover:bg-surface'
-                }`}
-              >
-                <span className={`grid size-8 shrink-0 place-items-center rounded-[9px] lg:size-9 ${section === key ? 'bg-surface text-accent' : 'bg-surface-2 text-muted'}`}>
-                  <Icon className="size-4" />
-                </span>
-                <span className="min-w-0 lg:pt-0.5">
-                  <span className="hidden truncate text-[13px] font-semibold lg:block">{label}</span>
-                  <span className="block truncate text-[10.5px] font-medium lg:hidden">{shortLabel}</span>
-                  <span className="hidden truncate text-[11.5px] text-faint lg:block">{detail}</span>
-                </span>
-              </button>
-            </div>
+      <div className="mt-7 space-y-4">
+        <nav aria-label="Settings sections" className="flex gap-2 overflow-x-auto rounded-[16px] border border-line bg-surface p-2 shadow-card">
+          {SETTINGS_SECTIONS.map(({ key, label, detail, icon: Icon }) => (
+            <button
+              key={key}
+              type="button"
+              aria-current={section === key ? 'page' : undefined}
+              aria-controls="settings-panel"
+              onClick={() => setSection(key)}
+              className={`flex min-w-[190px] flex-1 items-center gap-3 rounded-[11px] px-3 py-3 text-left transition-[background-color,color,box-shadow] ${
+                section === key
+                  ? 'bg-accent-soft text-fg shadow-[inset_0_0_0_1px_rgb(0_0_0/0.04)]'
+                  : 'text-muted hover:bg-surface-2'
+              }`}
+            >
+              <span className={`grid size-9 shrink-0 place-items-center rounded-[9px] ${section === key ? 'bg-surface text-accent' : 'bg-surface-2 text-muted'}`}>
+                <Icon className="size-4" />
+              </span>
+              <span className="min-w-0">
+                <span className="block truncate text-[13px] font-semibold">{label}</span>
+                <span className="block truncate text-[11.5px] text-faint">{detail}</span>
+              </span>
+            </button>
           ))}
         </nav>
 
